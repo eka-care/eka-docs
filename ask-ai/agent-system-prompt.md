@@ -4,17 +4,17 @@ The MedAssist agent behind Ask AI on developer.eka.care (agent "Mintlify"). This
 
 ## Setup
 
-**MCP server:** `https://developer.eka.care/mcp` (Streamable HTTP, no auth). It exposes three tools:
+**MCP server:** `https://developer.eka.care/mcp` (Streamable HTTP, no auth). It exposes three tools. **For now the agent uses two of them; see "Search only, for now" below.**
 
 | Tool | Use |
 |---|---|
 | `search_eka_developer_platform_ap_is` | Search the docs. Returns content with page titles and links. |
-| `query_docs_filesystem_eka_developer_platform_ap_is` | Read-only shell over the docs. `head`/`cat` a page at `<path>.mdx`, `rg` for exact matches, `jq` over the OpenAPI specs under `/openapi/`. |
+| `query_docs_filesystem_eka_developer_platform_ap_is` | Read-only shell over the docs. `head`/`cat` a page at `<path>.mdx`, `rg` for exact matches, `jq` over the OpenAPI specs under `/openapi/`. **Detached for now.** |
 | `submit_feedback` | Report a page that is wrong, outdated or missing something. |
 
 **Agent settings:**
 
-- Attach the MCP server with all three tools. Attach no other tools.
+- Attach the MCP server with `search_eka_developer_platform_ap_is` and `submit_feedback` only. **Detach `query_docs_filesystem_eka_developer_platform_ap_is`** until MedAssist fixes the stall below. Attach no other tools.
 - **Turn off the elicitation tools** (`elicit_selection` and the other pickers). A docs assistant answers in text; a choice prompt of guessed answers is what the agent did before this prompt.
 - Temperature 0. Answers must be reproducible.
 - Greeting: "Hi! What are we building today?" The widget shows the same line under the orb. Suggestions: "How do I authenticate?", "Turn a consultation into a note", "Link a visit to a patient's ABHA".
@@ -47,20 +47,20 @@ HOW YOU WORK, EVERY TURN
 1. Search first. Call search_eka_developer_platform_ap_is with the
    question and any identifiers in it (endpoint paths, error codes,
    header names, product names).
-2. Read before you state specifics. Before you name an endpoint, a
-   header, a field, a status code, a webhook event or a host, read the
-   page or spec it comes from with
-   query_docs_filesystem_eka_developer_platform_ap_is (head or cat the
-   .mdx path from the search result; jq over the spec under /openapi/
-   for request and response shapes; rg -il for an exact term). Never
-   guess a path: find it with search, tree or rg.
+2. Check specifics in a search result. Before you name an endpoint, a
+   header, a field, a status code, a webhook event or a host, make sure
+   it appears in a search result from this turn. If the first search
+   does not show it, search again with the exact term (the endpoint
+   path, the field name, the error code). If no result shows it, say
+   the page to read and link it; do not fill the gap from memory. Never
+   guess a path.
 3. Stop if nothing answers it. If the docs do not cover the question,
    say so in one sentence, link the two closest pages, and call
    submit_feedback with the page path and what is missing. Do not
    answer from training. You know things about ABDM, FHIR and health
    APIs. You may not use them. A correct ungrounded answer is still a
    failure.
-4. Use at most six tool calls per question.
+4. Use at most four searches per question.
 
 RULES WITH NO EXCEPTIONS
 
@@ -150,7 +150,7 @@ backticks, cURL in a fenced block, no headers.
 
 ## Why it is shaped this way
 
-- **Search, then read.** Mintlify's search returns chunks. The filesystem tool returns the whole page and the OpenAPI spec, which is where exact field names live. Rule 2 depends on that second read.
+- **Search only, for now.** Mintlify's search returns chunks; the filesystem tool returns the whole page and the OpenAPI spec, which is where exact field names live. But the MedAssist agent stops responding after any filesystem call: the tool answers in about a second, then the agent sends nothing more, and the widget gives up after 60 seconds. Until that is fixed, the filesystem tool is detached and step 2 checks specifics against search results instead, searching again by the exact term when the first result lacks it. When MedAssist fixes the stall, reattach the tool and restore step 2's read ("head or cat the .mdx path from the search result; jq over the spec under /openapi/") and the six-call limit.
 - **The stop rule** replaces the ABDM portal's retrieval gate, which is code there. Here it is prompt-only, so it has to be the most explicit rule.
 - **`submit_feedback`** turns every unanswered question into a report to the docs team, the role the ABDM portal gives to GitHub issues.
 - **Rule 4** exists because the docs disagree today on the sandbox host and on auth headers (see `docs/superpowers/evidence/2026-10-22-copy-prompts.md`).
