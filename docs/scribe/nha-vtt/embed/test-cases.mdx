@@ -1,0 +1,31 @@
+---
+title: "EMR embed test cases"
+sidebarTitle: "Test cases"
+description: "The checks an EMR embed integration must pass, each stated in plain words and as exact success and failure conditions."
+type: testing
+icon: "list-check"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+Run every case against your Aarogya Vaarta deployment before you go live. Each case is stated twice: what the doctor would see, and what your page must receive.
+
+| Id | In plain words | Steps | Passes when | Fails when |
+| --- | --- | --- | --- | --- |
+| `EMB-01` | The doctor starts a session without typing the patient again | Click Start session while signed in to Vaarta | `onAck` fires once with a `session_id`, and the Vaarta window shows your title | The doctor has to type the title in Vaarta |
+| `EMB-02` | Signing in does not lose the request | Click Start session while signed out, then sign in | `onAck` fires after sign-in, with no second click | The doctor has to return to the EMR and click again |
+| `EMB-03` | The EMR shows where the consultation stands | Record, pause, resume, stop | `onStatus` reports `recording`, `paused`, `recording`, `processing`, `output` | Your badge shows a phase name that is not in the list |
+| `EMB-04` | The published note reaches the EMR | Publish with no `callback_url`, EMR page open | `onPublish` fires with one document, and your server stores its content | The link is stored instead of the content |
+| `EMB-05` | The note comes back after the EMR page is closed | Send `callback_url`, close the EMR page, publish | The browser arrives at `callback_url` with one `doc_url`, and your server stores the note | Your route expects a session id in the URL |
+| `EMB-06` | A second consultation does not interrupt the first | Click Start session while a session is recording | `onError` with `session_in_progress`, and the recording continues | A second window opens, or the recording stops |
+| `EMB-07` | An unpublished note blocks the next patient | Click Start session while an earlier note is in `output` and unpublished | `onError` with `session_awaiting_publish` | Your page shows no message |
+| `EMB-08` | A blocked pop-up is explained | Block pop-ups, click Start session | `onError` with `popup_blocked`, and your page tells the user what to allow | The click appears to do nothing |
+| `EMB-09` | Your references come back | Send `emr_appointment_id` in `additional_data`, then read the session | The session carries `emr_appointment_id` unchanged | The reference was put in `title` instead |
+| `EMB-10` | A closed window is noticed | Close the Vaarta window before publishing | `onClose` fires, and your badge resets | Your page still shows the session as recording |
+| `EMB-11` | An encrypted note opens only with your key | Send `public_key`, publish | `presigned_url` is `null`, and your private key decrypts the file at `fhir_url` | Your server reads the file as plain JSON |
+| `EMB-12` | The redirect handoff starts a session | Send the browser to `/embed` with an http(s) `callback_url` | The session opens, and publish returns the browser to `callback_url` | The `callback_url` is missing or not http(s) |
+
+The fields and codes these cases use are on [Embed fields, events and errors](/docs/scribe/nha-vtt/embed/events).

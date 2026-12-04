@@ -1,0 +1,41 @@
+---
+title: "Modes"
+description: "The two modes an Aarogya Vaarta deployment runs in, general and medical, and what each changes for templates, sections and publishing."
+type: guide
+icon: "toggle-on"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+An Aarogya Vaarta deployment runs in one of two modes. General mode writes notes from any conversation, such as a meeting. Medical mode writes clinical notes from a consultation. The administrator sets the mode for the whole deployment.
+
+## What the mode changes
+
+| | General mode | Medical mode |
+| --- | --- | --- |
+| Meant for | Meetings and reviews | Consultations between a doctor and a patient |
+| Default templates | Meeting notes and minutes | Clinical Notes, SOAP Notes, Prescription Print |
+| Section kinds | Narrative, list, table, key and value | The general kinds, and eight clinical kinds |
+| FHIR bundle on publish | None | Built from the published sections |
+
+The calls, paths and request bodies are the same in both modes.
+
+## The eight clinical kinds
+
+Medical mode adds these section kinds: `MEDICATION_TABLE`, `VITAL_TABLE`, `LAB_RESULTS`, `LAB_INVESTIGATIONS`, `PROCEDURES`, `DIAGNOSIS`, `EXAMINATION_FINDINGS`, `PATIENT_MEDICAL_HISTORY`, `SYMPTOMS` and `FAMILY_HISTORY`.
+
+A section of a clinical kind holds structured rows, not free text. [Publish and FHIR](/docs/scribe/nha-vtt/api/publish-and-fhir) shows the FHIR resources each kind becomes.
+
+## Finding the mode of a deployment
+
+Read `app_mode` from `GET /connect-auth/v1/auth-mode`. It needs no access token. See [Authentication](/api-sdk/scribe/nha-vtt/auth/overview).
+
+Read it once at start-up. Do not infer the mode from the templates, since a business can add its own.
+
+## Next steps
+
+- [Templates and sections](/docs/scribe/nha-vtt/api/templates-and-sections) explains how a template names the kinds it wants.
+- [Publish and FHIR](/docs/scribe/nha-vtt/api/publish-and-fhir) covers what publish returns in each mode.

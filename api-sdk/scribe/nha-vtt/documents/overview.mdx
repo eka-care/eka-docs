@@ -1,0 +1,92 @@
+---
+title: "Documents"
+sidebarTitle: "Overview"
+description: "Read the documents of a Aarogya Vaarta session, publish the note a user approved, and collect it as JSON or as a FHIR bundle."
+type: overview
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+A document is one piece of written output from a session: the transcript, a note for a template, or material you add yourself. These calls read documents and publish the copy a user has approved, so the note reaches your system.
+
+- Seven calls, all under `/voice/api/v1`.
+- Publish stores the approved sections and returns a download URL for them.
+- In medical mode, publish also returns a FHIR bundle.
+- Every download URL is valid for one hour. Read the document again for a fresh one.
+- Context calls attach earlier sessions and files, so a new note can draw on them.
+
+## Prerequisites
+
+- A session that has been ended and processed. See [Sessions](/api-sdk/scribe/nha-vtt/sessions/overview).
+- An access token for the user who owns the session. See [Authentication](/api-sdk/scribe/nha-vtt/auth/overview).
+- The `document_id` of the note, from the results of the session.
+
+## Base URL
+
+| Environment | Base URL |
+| --- | --- |
+| Your deployment | `https://<vaarta_host>`, the host your administrator gives you |
+| Local | `http://localhost:8000` |
+
+## How a note reaches your system
+
+```mermaid
+sequenceDiagram
+    participant App as Your application
+    participant V as Vaarta
+    App->>V: GET /voice/api/v1/sessions/{id}
+    V-->>App: 200 documents with document_id
+    Note over App: The user reviews and edits the note
+    App->>V: POST /voice/api/v1/sessions/{id}/documents/{document_id}/publish
+    V-->>App: 200 agui_url, fhir_url
+    App->>V: GET agui_url
+    App->>V: GET fhir_url
+    Note over App: Later, the URLs have expired
+    App->>V: GET /voice/api/v1/documents/{document_id}
+    V-->>App: 200 fresh agui_url, fhir_url
+```
+
+What publish stores, and how the FHIR bundle is built, is on [Publish and FHIR](/docs/scribe/nha-vtt/api/publish-and-fhir).
+
+## What to build
+
+| Call | Build it | Why |
+| --- | --- | --- |
+| [Read a session in full](/api-sdk/scribe/nha-vtt/documents/session-get) | Mandatory | Lists the documents of a session and the status of each |
+| [Read a document](/api-sdk/scribe/nha-vtt/documents/document-get) | Mandatory | Returns fresh download URLs after the first ones expire |
+| [Publish a document](/api-sdk/scribe/nha-vtt/documents/document-publish) | Mandatory | The only way an approved note leaves Vaarta |
+| [Add a document to a session](/api-sdk/scribe/nha-vtt/documents/document-create) | Optional | You hold an earlier report the note should draw on |
+| [Add to the context](/api-sdk/scribe/nha-vtt/documents/context-add) | Optional | The patient or meeting has earlier sessions or files |
+| [Remove from the context](/api-sdk/scribe/nha-vtt/documents/context-remove) | Optional | Material was attached to the wrong session |
+| [Delete a document](/api-sdk/scribe/nha-vtt/documents/document-delete) | Optional | The user discards a note |
+
+## General and medical mode
+
+A deployment runs in one [mode](/docs/scribe/nha-vtt/api/modes). The publish call is the same in both. What comes back differs.
+
+| | General mode | Medical mode |
+| --- | --- | --- |
+| `agui_url` | The published sections as JSON | The published sections as JSON |
+| `fhir_url` | Always null | A FHIR bundle, or null with a warning |
+| `patient`, `practitioner` in the body | Ignored | Used in the FHIR bundle |
+| `fhir_encrypted` | Always false | True when the session carried a public key |
+
+## When it goes wrong
+
+Every error code these calls return is on [Documents errors](/api-sdk/scribe/nha-vtt/documents/errors). Three behaviours to code for from the start:
+
+- A `200` from publish can carry `warnings`. Check `fhir_url` before you use it.
+- A download URL that has expired is refused by storage. Read the document again for a new URL.
+- `404` covers a document that is deleted and one owned by another user. The two are not told apart.
+
+## Certification
+
+The checks your integration must pass are on [Documents test cases](/docs/scribe/nha-vtt/api/test-cases).
+
+## Next steps
+
+- [Publish and FHIR](/docs/scribe/nha-vtt/api/publish-and-fhir) explains the published files and the encrypted bundle.
+- [Templates](/api-sdk/scribe/nha-vtt/templates/overview) covers the templates that decide what each note contains.

@@ -1,0 +1,1723 @@
+openapi: 3.1.1
+info:
+  x-portal:
+    module: auth
+    label: Authentication
+    position: 1
+    icon: key
+  title: Vaarta Authentication
+  summary: Sign a user in to Vaarta, keep the session alive and sign the user out.
+  description: 'The sign-in calls of a Vaarta deployment. A user signs in with a password, through
+
+    a browser approval for a desktop or native application, or through the single sign-on
+
+    provider of the deployment. Every method ends in the same session: a short-lived
+
+    access token and a refresh token that renews it.'
+  version: '1'
+  contact:
+    name: National Health Authority India
+  x-abdm-gateway: vaarta
+  x-abdm-module: auth
+  x-abdm-phase: 1
+  x-abdm-roles:
+  - emr
+servers:
+- url: https://{vaarta_host}
+  description: The Vaarta deployment you integrate with. Your administrator gives you the host.
+  variables:
+    vaarta_host:
+      default: vaarta.example.org
+tags:
+- name: Sign-in options
+- name: Password
+- name: Device
+- name: Single sign-on
+- name: Session
+security:
+- bearerAuth: []
+paths:
+  /connect-auth/v1/auth-mode:
+    get:
+      tags:
+      - Sign-in options
+      summary: Read the sign-in options
+      description: 'Returns how this deployment signs users in: whether new accounts can be created,
+
+        and which single sign-on providers are configured.
+
+
+        Call it before you show a sign-in screen, and build the screen from the answer. It
+
+        also carries the display name and the mode of the deployment. It needs no access token.'
+      operationId: auth_mode_get
+      responses:
+        '200':
+          description: The sign-in options of the deployment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthMode'
+              examples:
+                options:
+                  summary: A deployment with one single sign-on provider
+                  value:
+                    oidc_enabled: true
+                    oidc_login_url: /oidc/hospital/login
+                    oidc_display_name: Hospital sign-in
+                    providers:
+                    - id: hospital
+                      type: oidc
+                      display_name: Hospital sign-in
+                      login_url: /oidc/hospital/login
+                    allow_signup: false
+                    login_url: /auth/login
+                    app_name: Vaarta
+                    app_logo: null
+                    app_mode: medical
+      security: []
+  /connect-auth/v1/signup:
+    post:
+      tags:
+      - Password
+      summary: Create a user
+      operationId: auth_password_signup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupRequest'
+            examples:
+              signup:
+                summary: A new user
+                value:
+                  username: dr.asha
+                  password: correct-horse-battery
+                  display_name: Dr Asha Rao
+        required: true
+      responses:
+        '200':
+          description: The user is created and signed in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionTokens'
+              examples:
+                session:
+                  summary: A signed-in session
+                  value:
+                    status: success
+                    user:
+                      username: dr.asha
+                      display_name: Dr Asha Rao
+                      uuid: 6f1c2a9e-3b7d-4c58-9a10-2e4f6b8d0c13
+                      oid: oid-4f9a1c2b3d5e6f708192
+                      b_id: '7171'
+                    access_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkci5hc2hhIn0.signature
+                    expires_in: 900
+                    refresh_token: Zk3vQ9s1Xw7pLr2Tn8Yb5Hc0Jd6Mf4Ga
+                    refresh_expires_in: 2592000
+        '400':
+          description: The username or the password does not meet the rules.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ServiceError'
+                - $ref: '#/components/schemas/ValidationError'
+              examples:
+                invalid_username:
+                  summary: The username has a character that is not allowed
+                  value:
+                    status: failed
+                    error:
+                      code: invalid_username
+                      message: 'Username must be 3-64 chars: letters, digits, or . _ - @ +'
+                      display_message: 'Username must be 3-64 chars: letters, digits, or . _ - @ +'
+                    txn_id: ''
+                    b_id: ''
+                weak_password:
+                  summary: The password is shorter than 8 characters
+                  value:
+                    status: failed
+                    error:
+                      code: weak_password
+                      message: Password must be at least 8 characters
+                      display_message: Password must be at least 8 characters
+                    txn_id: ''
+                    b_id: ''
+                BAD_REQUEST:
+                  summary: A required field is missing
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> username'': Field required'
+        '403':
+          description: Sign-up is closed on this deployment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                signup_disabled:
+                  summary: Sign-up is closed
+                  value:
+                    status: failed
+                    error:
+                      code: signup_disabled
+                      message: Signup is disabled on this deployment
+                      display_message: Signup is disabled on this deployment
+                    txn_id: ''
+                    b_id: ''
+        '409':
+          description: The username belongs to another user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                username_taken:
+                  summary: The username is already registered
+                  value:
+                    status: failed
+                    error:
+                      code: username_taken
+                      message: This username is already registered
+                      display_message: This username is already registered
+                    txn_id: ''
+                    b_id: ''
+        '500':
+          description: The deployment has no signing key. Tell its administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                auth_misconfigured:
+                  summary: The signing key is not set on the server
+                  value:
+                    status: failed
+                    error:
+                      code: auth_misconfigured
+                      message: AUTH_JWT_SECRET is not set on the server
+                      display_message: AUTH_JWT_SECRET is not set on the server
+                    txn_id: ''
+                    b_id: ''
+      description: 'Creates a user with a password and signs the user in.
+
+
+        It works only while `allow_signup` is true in the sign-in options. That is the case
+
+        when the administrator has opened sign-up, or when the deployment has no user yet.
+
+
+        The response is the same session a sign-in returns, so no second call is needed.
+
+        It needs no access token.'
+      security: []
+  /connect-auth/v1/login:
+    post:
+      tags:
+      - Password
+      summary: Sign in with a password
+      operationId: auth_password_login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              login:
+                summary: A username and a password
+                value:
+                  username: dr.asha
+                  password: correct-horse-battery
+        required: true
+      responses:
+        '200':
+          description: The user is signed in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionTokens'
+              examples:
+                session:
+                  summary: A signed-in session
+                  value:
+                    status: success
+                    user:
+                      username: dr.asha
+                      display_name: Dr Asha Rao
+                      uuid: 6f1c2a9e-3b7d-4c58-9a10-2e4f6b8d0c13
+                      oid: oid-4f9a1c2b3d5e6f708192
+                      b_id: '7171'
+                    access_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkci5hc2hhIn0.signature
+                    expires_in: 900
+                    refresh_token: Zk3vQ9s1Xw7pLr2Tn8Yb5Hc0Jd6Mf4Ga
+                    refresh_expires_in: 2592000
+          headers:
+            Set-Cookie:
+              description: The session cookies `scribe_session` and `scribe_refresh`, both `HttpOnly`.
+              schema:
+                type: string
+        '400':
+          description: The body is missing a required field or is not valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                BAD_REQUEST:
+                  summary: A required field is missing
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> username'': Field required'
+        '401':
+          description: The username or the password is wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                invalid_credentials:
+                  summary: The username or the password is wrong
+                  value:
+                    status: failed
+                    error:
+                      code: invalid_credentials
+                      message: Invalid username or password
+                      display_message: Invalid username or password
+                    txn_id: ''
+                    b_id: ''
+        '403':
+          description: The account has been disabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                account_disabled:
+                  summary: The account is disabled
+                  value:
+                    status: failed
+                    error:
+                      code: account_disabled
+                      message: This account is disabled
+                      display_message: This account is disabled
+                    txn_id: ''
+                    b_id: ''
+        '500':
+          description: The deployment has no signing key. Tell its administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                auth_misconfigured:
+                  summary: The signing key is not set on the server
+                  value:
+                    status: failed
+                    error:
+                      code: auth_misconfigured
+                      message: AUTH_JWT_SECRET is not set on the server
+                      display_message: AUTH_JWT_SECRET is not set on the server
+                    txn_id: ''
+                    b_id: ''
+      description: 'Checks a username and password and returns a session.
+
+
+        The body carries `access_token` and `refresh_token` for a server or native
+
+        application. The same two values are also set as cookies for a browser.
+
+
+        Send `access_token` as a bearer token on every other call. It lasts 15 minutes by
+
+        default. Keep `refresh_token` to renew it. It needs no access token.'
+      security: []
+  /connect-auth/v1/device/code:
+    post:
+      tags:
+      - Device
+      summary: Start a device sign-in
+      description: 'Starts a sign-in for an application that cannot show the Vaarta sign-in page, such
+
+        as a desktop or native application. It returns a secret `device_code` and a short
+
+        `user_code`.
+
+
+        Keep `device_code` inside your application. Open `verification_uri_complete` in the
+
+        browser of the user. Then poll [Collect the device tokens](#auth_device_token).
+
+
+        Both codes expire after 10 minutes. Pass `redirect_uri` to have the browser return
+
+        the user to your application after approval. It needs no access token.'
+      operationId: auth_device_code
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/CodeRequest'
+              - type: 'null'
+              title: Body
+            examples:
+              plain:
+                summary: No return to the application
+                value: {}
+              with_redirect:
+                summary: Return to a local port after approval
+                value:
+                  redirect_uri: http://127.0.0.1:53124/signed-in
+      responses:
+        '200':
+          description: The sign-in is pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceCode'
+              examples:
+                pending:
+                  summary: A pending device sign-in
+                  value:
+                    device_code: p3Kx9Zq1Lw7Vt5Rn2Yb8Hc0Jd6Mf4GaSe1Uo3Ii5Aa7Qq9Ww1Ee3Rr5Tt7Yy9Uu
+                    user_code: BCDF-2345
+                    verification_uri: https://vaarta.example.org/auth/activate
+                    verification_uri_complete: https://vaarta.example.org/auth/activate?user_code=BCDF-2345
+                    expires_in: 600
+                    interval: 5
+        '400':
+          description: '`redirect_uri` is not an allowed address.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                invalid_redirect_uri:
+                  summary: The redirect address is an https URL
+                  value:
+                    status: failed
+                    error:
+                      code: invalid_redirect_uri
+                      message: redirect_uri must use the app scheme or http on loopback (127.0.0.1/localhost)
+                      display_message: redirect_uri must use the app scheme or http on loopback (127.0.0.1/localhost)
+                    txn_id: ''
+                    b_id: ''
+        '500':
+          description: A code could not be allocated. Try again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                server_error:
+                  summary: No code could be allocated
+                  value:
+                    status: failed
+                    error:
+                      code: server_error
+                      message: Could not allocate a sign-in code, try again
+                      display_message: Could not allocate a sign-in code, try again
+                    txn_id: ''
+                    b_id: ''
+      security: []
+  /connect-auth/v1/device/approve:
+    post:
+      tags:
+      - Device
+      summary: Approve or deny a device sign-in
+      description: 'Approves or denies a pending `user_code` on behalf of the signed-in user.
+
+
+        The Vaarta page at `verification_uri` makes this call for you, after the user signs
+
+        in there. Call it yourself only when you build your own approval screen.
+
+
+        The user who approves is the user the application is signed in as. On approval the
+
+        response returns the `redirect_uri` the application registered, if it gave one.'
+      operationId: auth_device_approve
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveRequest'
+            examples:
+              approve:
+                summary: Approve the code
+                value:
+                  user_code: BCDF-2345
+                  action: approve
+        required: true
+      responses:
+        '200':
+          description: The decision is recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceApproval'
+              examples:
+                approved:
+                  summary: Approved, with a return address
+                  value:
+                    status: success
+                    result: approved
+                    redirect_uri: http://127.0.0.1:53124/signed-in
+                denied:
+                  summary: Denied
+                  value:
+                    status: success
+                    result: denied
+        '400':
+          description: The code is not eight characters, or the body is invalid.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ServiceError'
+                - $ref: '#/components/schemas/ValidationError'
+              examples:
+                invalid_user_code:
+                  summary: The code has the wrong length
+                  value:
+                    status: failed
+                    error:
+                      code: invalid_user_code
+                      message: That code doesn't look right, check the desktop app
+                      display_message: That code doesn't look right, check the desktop app
+                    txn_id: ''
+                    b_id: ''
+        '401':
+          description: The access token has expired, or it names no user.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/AuthError'
+                - $ref: '#/components/schemas/ServiceError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+                unauthorized:
+                  summary: The token names no user
+                  value:
+                    status: failed
+                    error:
+                      code: unauthorized
+                      message: No session
+                      display_message: No session
+                    txn_id: ''
+                    b_id: ''
+        '403':
+          description: The request carried no access token, or one that cannot be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+                invalid_token:
+                  summary: The token is malformed or signed with another key
+                  value:
+                    detail: invalid_token
+        '404':
+          description: No pending sign-in has this code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                code_not_found:
+                  summary: The code is unknown, expired or already used
+                  value:
+                    status: failed
+                    error:
+                      code: code_not_found
+                      message: This code is invalid, expired, or already used, restart sign-in from the
+                        desktop app
+                      display_message: This code is invalid, expired, or already used, restart sign-in
+                        from the desktop app
+                    txn_id: ''
+                    b_id: ''
+  /connect-auth/v1/device/token:
+    post:
+      tags:
+      - Device
+      summary: Collect the device tokens
+      description: 'Returns the session for a device sign-in once the user has approved it.
+
+
+        Poll it with `device_code`, waiting at least `interval` seconds between calls. Every
+
+        answer before approval is a `400`. Read `error.code` to decide what to do next.
+
+
+        `authorization_pending` means poll again. `slow_down` means you polled too soon.
+
+        Every other code ends the sign-in, so start again.
+
+
+        On approval the tokens arrive in the body, once. A second call with the same
+
+        `device_code` returns `expired_token`. No cookie is set. It needs no access token.'
+      operationId: auth_device_token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+            examples:
+              poll:
+                summary: Poll with the device code
+                value:
+                  device_code: p3Kx9Zq1Lw7Vt5Rn2Yb8Hc0Jd6Mf4GaSe1Uo3Ii5Aa7Qq9Ww1Ee3Rr5Tt7Yy9Uu
+        required: true
+      responses:
+        '200':
+          description: The user approved. The session is in the body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionTokens'
+              examples:
+                session:
+                  summary: A signed-in session
+                  value:
+                    status: success
+                    user:
+                      username: dr.asha
+                      display_name: Dr Asha Rao
+                      uuid: 6f1c2a9e-3b7d-4c58-9a10-2e4f6b8d0c13
+                      oid: oid-4f9a1c2b3d5e6f708192
+                      b_id: '7171'
+                    access_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkci5hc2hhIn0.signature
+                    expires_in: 900
+                    refresh_token: Zk3vQ9s1Xw7pLr2Tn8Yb5Hc0Jd6Mf4Ga
+                    refresh_expires_in: 2592000
+        '400':
+          description: The sign-in is not approved yet, or it has ended. Read `error.code`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ServiceError'
+                - $ref: '#/components/schemas/ValidationError'
+              examples:
+                authorization_pending:
+                  summary: The user has not decided yet. Poll again
+                  value:
+                    status: failed
+                    error:
+                      code: authorization_pending
+                      message: Waiting for the user to approve in the browser
+                      display_message: Waiting for the user to approve in the browser
+                    txn_id: ''
+                    b_id: ''
+                slow_down:
+                  summary: Less than five seconds since the last poll
+                  value:
+                    status: failed
+                    error:
+                      code: slow_down
+                      message: Polling too fast
+                      display_message: Polling too fast
+                    txn_id: ''
+                    b_id: ''
+                access_denied:
+                  summary: The user denied the request, or the account is unavailable
+                  value:
+                    status: failed
+                    error:
+                      code: access_denied
+                      message: The request was denied
+                      display_message: The request was denied
+                    txn_id: ''
+                    b_id: ''
+                expired_token:
+                  summary: The code expired or its tokens were already collected
+                  value:
+                    status: failed
+                    error:
+                      code: expired_token
+                      message: Sign-in expired, start again from the desktop app
+                      display_message: Sign-in expired, start again from the desktop app
+                    txn_id: ''
+                    b_id: ''
+                invalid_device_code:
+                  summary: The device code is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: invalid_device_code
+                      message: Unknown device code
+                      display_message: Unknown device code
+                    txn_id: ''
+                    b_id: ''
+      security: []
+  /oidc/{provider_id}/login:
+    get:
+      tags:
+      - Single sign-on
+      summary: Start single sign-on with an OIDC provider
+      operationId: auth_oidc_login
+      parameters:
+      - name: provider_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Provider Id
+        description: The `id` of a provider from Read the sign-in options.
+        example: hospital
+      - name: next
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next
+        description: The path inside Vaarta to open after sign-in. A full URL to another site is ignored.
+        example: /sessions
+      responses:
+        '302':
+          description: A redirect to the provider's sign-in page.
+        '404':
+          description: No provider with this id is configured for this path family.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unknown_provider:
+                  summary: The provider id is not configured
+                  value:
+                    status: failed
+                    error:
+                      code: unknown_provider
+                      message: no oidc provider named 'hospital' is configured
+                      display_message: no oidc provider named 'hospital' is configured
+                    txn_id: ''
+                    b_id: ''
+        '500':
+          description: The provider is configured wrongly. Tell the administrator of the deployment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                sso_misconfigured:
+                  summary: The provider's settings cannot be used
+                  value:
+                    status: failed
+                    error:
+                      code: sso_misconfigured
+                      message: discovery document could not be fetched
+                      display_message: discovery document could not be fetched
+                    txn_id: ''
+                    b_id: ''
+      description: 'Sends the browser to the sign-in page of an OpenID Connect provider.
+
+
+        Navigate the browser to this path. Do not call it from a script, because the answer
+
+        is a redirect and a short-lived cookie that the browser must carry back.
+
+
+        Use it for a provider whose `type` is `oidc` in the sign-in options. Pass `next` to
+
+        choose the page the user lands on after sign-in. It needs no access token.'
+      x-portal-browser: true
+      security: []
+  /oidc/{provider_id}/callback:
+    get:
+      tags:
+      - Single sign-on
+      summary: Receive the OIDC provider's answer
+      operationId: auth_oidc_callback
+      parameters:
+      - name: provider_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Provider Id
+        description: The `id` of a provider from Read the sign-in options.
+        example: hospital
+      - name: code
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Code
+        description: The authorization code from the provider.
+      - name: state
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: State
+        description: The state value Vaarta sent to the provider.
+      - name: error
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        description: The error code, when the provider refused the sign-in.
+      - name: error_description
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Description
+        description: The provider's sentence about the error.
+      responses:
+        '302':
+          description: The user is signed in and sent to the `next` path. The session cookies are set.
+        '400':
+          description: The provider sent neither a code nor an error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                sso_bad_callback:
+                  summary: The code or the state is missing
+                  value:
+                    status: failed
+                    error:
+                      code: sso_bad_callback
+                      message: authorization code or state missing
+                      display_message: authorization code or state missing
+                    txn_id: ''
+                    b_id: ''
+        '401':
+          description: The provider refused the sign-in, or its answer failed a check.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                sso_error:
+                  summary: The provider returned an error
+                  value:
+                    status: failed
+                    error:
+                      code: sso_error
+                      message: User denied access
+                      display_message: User denied access
+                    txn_id: ''
+                    b_id: ''
+                sso_login_failed:
+                  summary: The provider's answer failed a check
+                  value:
+                    status: failed
+                    error:
+                      code: sso_login_failed
+                      message: state mismatch (CSRF?)
+                      display_message: state mismatch (CSRF?)
+                    txn_id: ''
+                    b_id: ''
+        '404':
+          description: No provider with this id is configured for this path family.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unknown_provider:
+                  summary: The provider id is not configured
+                  value:
+                    status: failed
+                    error:
+                      code: unknown_provider
+                      message: no oidc provider named 'hospital' is configured
+                      display_message: no oidc provider named 'hospital' is configured
+                    txn_id: ''
+                    b_id: ''
+        '500':
+          description: The deployment has no signing key. Tell its administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                auth_misconfigured:
+                  summary: The signing key is not set on the server
+                  value:
+                    status: failed
+                    error:
+                      code: auth_misconfigured
+                      message: AUTH_JWT_SECRET is not set on the server
+                      display_message: AUTH_JWT_SECRET is not set on the server
+                    txn_id: ''
+                    b_id: ''
+      description: 'The address the OpenID Connect provider sends the browser back to. Your application
+
+        never calls it.
+
+
+        Register `https://<vaarta_host>/oidc/<provider_id>/callback` as the redirect URI
+
+        at the provider.
+
+
+        On success Vaarta creates the user on first sign-in, sets the session cookies and
+
+        redirects to the `next` path. If the short-lived sign-in cookie is missing, the
+
+        browser is sent back to start sign-in again.'
+      x-portal-browser: true
+      security: []
+  /oauth/{provider_id}/login:
+    get:
+      tags:
+      - Single sign-on
+      summary: Start single sign-on with an OAuth 2.0 provider
+      operationId: auth_oauth_login
+      parameters:
+      - name: provider_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Provider Id
+        description: The `id` of a provider from Read the sign-in options.
+        example: hospital
+      - name: next
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next
+        description: The path inside Vaarta to open after sign-in. A full URL to another site is ignored.
+        example: /sessions
+      responses:
+        '302':
+          description: A redirect to the provider's sign-in page.
+        '404':
+          description: No provider with this id is configured for this path family.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unknown_provider:
+                  summary: The provider id is not configured
+                  value:
+                    status: failed
+                    error:
+                      code: unknown_provider
+                      message: no oidc provider named 'hospital' is configured
+                      display_message: no oidc provider named 'hospital' is configured
+                    txn_id: ''
+                    b_id: ''
+        '500':
+          description: The provider is configured wrongly. Tell the administrator of the deployment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                sso_misconfigured:
+                  summary: The provider's settings cannot be used
+                  value:
+                    status: failed
+                    error:
+                      code: sso_misconfigured
+                      message: discovery document could not be fetched
+                      display_message: discovery document could not be fetched
+                    txn_id: ''
+                    b_id: ''
+      description: 'Sends the browser to the sign-in page of an OAuth 2.0 provider.
+
+
+        Navigate the browser to this path. Do not call it from a script, because the answer
+
+        is a redirect and a short-lived cookie that the browser must carry back.
+
+
+        Use it for a provider whose `type` is `oauth2` in the sign-in options. Pass `next`
+
+        to choose the page the user lands on after sign-in. It needs no access token.'
+      x-portal-browser: true
+      security: []
+  /oauth/{provider_id}/callback:
+    get:
+      tags:
+      - Single sign-on
+      summary: Receive the OAuth 2.0 provider's answer
+      operationId: auth_oauth_callback
+      parameters:
+      - name: provider_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Provider Id
+        description: The `id` of a provider from Read the sign-in options.
+        example: hospital
+      - name: code
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Code
+        description: The authorization code from the provider.
+      - name: state
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: State
+        description: The state value Vaarta sent to the provider.
+      - name: error
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        description: The error code, when the provider refused the sign-in.
+      - name: error_description
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Description
+        description: The provider's sentence about the error.
+      responses:
+        '302':
+          description: The user is signed in and sent to the `next` path. The session cookies are set.
+        '400':
+          description: The provider sent neither a code nor an error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                sso_bad_callback:
+                  summary: The code or the state is missing
+                  value:
+                    status: failed
+                    error:
+                      code: sso_bad_callback
+                      message: authorization code or state missing
+                      display_message: authorization code or state missing
+                    txn_id: ''
+                    b_id: ''
+        '401':
+          description: The provider refused the sign-in, or its answer failed a check.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                sso_error:
+                  summary: The provider returned an error
+                  value:
+                    status: failed
+                    error:
+                      code: sso_error
+                      message: User denied access
+                      display_message: User denied access
+                    txn_id: ''
+                    b_id: ''
+                sso_login_failed:
+                  summary: The provider's answer failed a check
+                  value:
+                    status: failed
+                    error:
+                      code: sso_login_failed
+                      message: state mismatch (CSRF?)
+                      display_message: state mismatch (CSRF?)
+                    txn_id: ''
+                    b_id: ''
+        '404':
+          description: No provider with this id is configured for this path family.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unknown_provider:
+                  summary: The provider id is not configured
+                  value:
+                    status: failed
+                    error:
+                      code: unknown_provider
+                      message: no oidc provider named 'hospital' is configured
+                      display_message: no oidc provider named 'hospital' is configured
+                    txn_id: ''
+                    b_id: ''
+        '500':
+          description: The deployment has no signing key. Tell its administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                auth_misconfigured:
+                  summary: The signing key is not set on the server
+                  value:
+                    status: failed
+                    error:
+                      code: auth_misconfigured
+                      message: AUTH_JWT_SECRET is not set on the server
+                      display_message: AUTH_JWT_SECRET is not set on the server
+                    txn_id: ''
+                    b_id: ''
+      description: 'The address the OAuth 2.0 provider sends the browser back to. Your application
+
+        never calls it.
+
+
+        Register `https://<vaarta_host>/oauth/<provider_id>/callback` as the redirect URI
+
+        at the provider.
+
+
+        On success Vaarta creates the user on first sign-in, sets the session cookies and
+
+        redirects to the `next` path. If the short-lived sign-in cookie is missing, the
+
+        browser is sent back to start sign-in again.'
+      x-portal-browser: true
+      security: []
+  /connect-auth/v1/account/whoami:
+    get:
+      tags:
+      - Session
+      summary: Read the signed-in user
+      operationId: auth_session_whoami
+      responses:
+        '200':
+          description: The signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhoAmI'
+              examples:
+                user:
+                  summary: The signed-in user
+                  value:
+                    uuid: 6f1c2a9e-3b7d-4c58-9a10-2e4f6b8d0c13
+                    primary_oid: oid-4f9a1c2b3d5e6f708192
+                    workspace_id: '7171'
+                    oid:
+                    - oid-4f9a1c2b3d5e6f708192
+                    is-paid: true
+                    username: dr.asha
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token, or one that cannot be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+                invalid_token:
+                  summary: The token is malformed or signed with another key
+                  value:
+                    detail: invalid_token
+      description: 'Returns the user the access token belongs to.
+
+
+        Call it after sign-in to confirm that the token works, and to read the ids of the
+
+        user. A browser application calls it on start-up to learn whether a session exists.'
+  /connect-auth/v1/refresh:
+    post:
+      tags:
+      - Session
+      summary: Refresh the access token
+      description: 'Exchanges a refresh token for a new access token and a new refresh token.
+
+
+        Call it when any call returns `401` with `token_expired`, then repeat that call.
+
+        Send `refresh_token` in the body. A browser sends nothing, and the cookie is used.
+
+
+        A refresh token works once. Store the new one from every response and discard the
+
+        old one. Run one refresh at a time, because the second of two parallel calls fails.
+
+
+        It needs no access token.'
+      operationId: auth_session_refresh
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/RefreshRequest'
+              - type: 'null'
+              title: Body
+            examples:
+              refresh:
+                summary: A native application
+                value:
+                  refresh_token: Zk3vQ9s1Xw7pLr2Tn8Yb5Hc0Jd6Mf4Ga
+      responses:
+        '200':
+          description: A new access token and a new refresh token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionTokens'
+              examples:
+                session:
+                  summary: A signed-in session
+                  value:
+                    status: success
+                    user:
+                      username: dr.asha
+                      display_name: Dr Asha Rao
+                      uuid: 6f1c2a9e-3b7d-4c58-9a10-2e4f6b8d0c13
+                      oid: oid-4f9a1c2b3d5e6f708192
+                      b_id: '7171'
+                    access_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkci5hc2hhIn0.signature
+                    expires_in: 900
+                    refresh_token: Zk3vQ9s1Xw7pLr2Tn8Yb5Hc0Jd6Mf4Ga
+                    refresh_expires_in: 2592000
+        '401':
+          description: The refresh token cannot be used. Sign the user in again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                invalid_refresh_token:
+                  summary: The refresh token is unknown, expired, already used or signed out
+                  value:
+                    status: failed
+                    error:
+                      code: invalid_refresh_token
+                      message: Refresh token is invalid, expired, or revoked, log in again
+                      display_message: Refresh token is invalid, expired, or revoked, log in again
+                    txn_id: ''
+                    b_id: ''
+        '500':
+          description: The deployment has no signing key. Tell its administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                auth_misconfigured:
+                  summary: The signing key is not set on the server
+                  value:
+                    status: failed
+                    error:
+                      code: auth_misconfigured
+                      message: AUTH_JWT_SECRET is not set on the server
+                      display_message: AUTH_JWT_SECRET is not set on the server
+                    txn_id: ''
+                    b_id: ''
+      security: []
+  /connect-auth/v1/logout:
+    post:
+      tags:
+      - Session
+      summary: Sign out
+      operationId: auth_session_logout
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/RefreshRequest'
+              - type: 'null'
+              title: Body
+            examples:
+              logout:
+                summary: A native application
+                value:
+                  refresh_token: Zk3vQ9s1Xw7pLr2Tn8Yb5Hc0Jd6Mf4Ga
+      responses:
+        '200':
+          description: The session is ended.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: success
+              examples:
+                signed_out:
+                  summary: Signed out
+                  value:
+                    status: success
+      description: 'Ends the session. The refresh token stops working and the session cookies are cleared.
+
+
+        Send `refresh_token` in the body from a server or native application. A browser
+
+        sends nothing, and the cookie is used. Then discard both tokens.
+
+
+        The call always returns `200`, even when the refresh token is unknown. An access
+
+        token already issued keeps working until it expires. It needs no access token.'
+      security: []
+  /oidc/{provider_id}/logout:
+    get:
+      tags:
+      - Session
+      summary: Sign out of Vaarta and the OIDC provider
+      operationId: auth_oidc_logout
+      parameters:
+      - name: provider_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Provider Id
+        description: The `id` of a provider from Read the sign-in options.
+        example: hospital
+      responses:
+        '302':
+          description: The user is signed out of Vaarta and redirected.
+        '404':
+          description: No provider with this id is configured for this path family.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unknown_provider:
+                  summary: The provider id is not configured
+                  value:
+                    status: failed
+                    error:
+                      code: unknown_provider
+                      message: no oidc provider named 'hospital' is configured
+                      display_message: no oidc provider named 'hospital' is configured
+                    txn_id: ''
+                    b_id: ''
+      description: 'Ends the Vaarta session and then sends the browser to the provider''s sign-out page.
+
+
+        Navigate the browser to this path for a user who signed in through an OIDC
+
+        provider. Without the provider''s sign-out, the provider signs the user straight
+
+        back in. It needs no access token.'
+      x-portal-browser: true
+      security: []
+  /oauth/{provider_id}/logout:
+    get:
+      tags:
+      - Session
+      summary: Sign out a user of an OAuth 2.0 provider
+      operationId: auth_oauth_logout
+      parameters:
+      - name: provider_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Provider Id
+        description: The `id` of a provider from Read the sign-in options.
+        example: hospital
+      responses:
+        '302':
+          description: The user is signed out of Vaarta and redirected.
+        '404':
+          description: No provider with this id is configured for this path family.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unknown_provider:
+                  summary: The provider id is not configured
+                  value:
+                    status: failed
+                    error:
+                      code: unknown_provider
+                      message: no oidc provider named 'hospital' is configured
+                      display_message: no oidc provider named 'hospital' is configured
+                    txn_id: ''
+                    b_id: ''
+      description: 'Ends the Vaarta session and redirects the browser to the provider''s configured
+
+        sign-out address, or to the home page.
+
+
+        Navigate the browser to this path for a user who signed in through an OAuth 2.0
+
+        provider. It needs no access token.'
+      x-portal-browser: true
+      security: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'The access token from sign-in, sent as `Authorization: Bearer <token>`.'
+  schemas:
+    ApproveRequest:
+      properties:
+        user_code:
+          type: string
+          title: User Code
+          description: The code shown by the application. Case and the dash do not matter.
+        action:
+          type: string
+          enum:
+          - approve
+          - deny
+          title: Action
+          default: approve
+          description: '`approve` to sign the application in, `deny` to refuse it. Default `approve`.'
+      type: object
+      required:
+      - user_code
+      title: ApproveRequest
+    AuthError:
+      type: object
+      description: The body the sign-in check returns before a request reaches a handler.
+      required:
+      - detail
+      properties:
+        detail:
+          type: string
+          enum:
+          - missing_token
+          - token_expired
+          - session_expired
+          - invalid_token
+    AuthMode:
+      type: object
+      description: How this deployment signs users in.
+      properties:
+        oidc_enabled:
+          type: boolean
+          description: True when at least one single sign-on provider is configured.
+        oidc_login_url:
+          type:
+          - string
+          - 'null'
+          description: The login path of the default provider, or null.
+        oidc_display_name:
+          type: string
+          description: The label for the default provider's button.
+        providers:
+          type: array
+          description: Every configured single sign-on provider.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                description: The `provider_id` to use in the single sign-on paths.
+              type:
+                type: string
+                enum:
+                - oidc
+                - oauth2
+                description: '`oidc` providers use the `/oidc/` paths. `oauth2` providers use the `/oauth/`
+                  paths.'
+              display_name:
+                type: string
+              login_url:
+                type: string
+                description: The path that starts sign-in with this provider.
+        allow_signup:
+          type: boolean
+          description: True when Create a user accepts new accounts.
+        login_url:
+          type: string
+          description: The path of the Vaarta sign-in page.
+        app_name:
+          type: string
+          description: The display name of the deployment.
+        app_logo:
+          type:
+          - string
+          - 'null'
+          description: The logo of the deployment, when one is set.
+        app_mode:
+          type: string
+          enum:
+          - general
+          - medical
+          description: '`medical` for a clinical scribe, `general` for meeting notes.'
+    CodeRequest:
+      properties:
+        redirect_uri:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Redirect Uri
+          description: Where the browser returns the user after approval. The `vaarta://` scheme, or `http`
+            on `127.0.0.1` or `localhost`. It never carries a token.
+      type: object
+      title: CodeRequest
+    DeviceApproval:
+      type: object
+      required:
+      - status
+      - result
+      properties:
+        status:
+          type: string
+          const: success
+        result:
+          type: string
+          enum:
+          - approved
+          - denied
+        redirect_uri:
+          type: string
+          description: The `redirect_uri` the application registered, present only on approval.
+    DeviceCode:
+      type: object
+      description: A pending device sign-in.
+      required:
+      - device_code
+      - user_code
+      - verification_uri
+      - verification_uri_complete
+      - expires_in
+      - interval
+      properties:
+        device_code:
+          type: string
+          description: The secret your application polls with. Never show it and never put it in a URL.
+        user_code:
+          type: string
+          description: The short code the user confirms in the browser, as `XXXX-XXXX`.
+        verification_uri:
+          type: string
+          description: The page where the user enters the code.
+        verification_uri_complete:
+          type: string
+          description: The same page with the code filled in. Open this in the browser.
+        expires_in:
+          type: integer
+          description: Seconds until both codes expire. 600.
+        interval:
+          type: integer
+          description: The fewest seconds to wait between polls. 5.
+    LoginRequest:
+      properties:
+        username:
+          type: string
+          title: Username
+          description: The sign-in name. Case does not matter.
+        password:
+          type: string
+          title: Password
+          description: The password of the user.
+      type: object
+      required:
+      - username
+      - password
+      title: LoginRequest
+    RefreshRequest:
+      properties:
+        refresh_token:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Refresh Token
+          description: The refresh token from sign-in or from the last refresh. A browser leaves it out
+            and sends the cookie.
+      type: object
+      title: RefreshRequest
+    ServiceError:
+      type: object
+      description: The error body of every sign-in call.
+      required:
+      - status
+      - error
+      properties:
+        status:
+          type: string
+          const: failed
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              description: Machine-readable code. Branch on this, never on the message.
+            message:
+              type: string
+              description: A sentence for a developer to read.
+            display_message:
+              type: string
+              description: The same sentence, safe to show to a user.
+        txn_id:
+          type: string
+          description: Always an empty string on these calls.
+        b_id:
+          type: string
+          description: Always an empty string on these calls.
+    SessionTokens:
+      type: object
+      description: A signed-in session.
+      required:
+      - status
+      - user
+      - access_token
+      - expires_in
+      properties:
+        status:
+          type: string
+          const: success
+        user:
+          $ref: '#/components/schemas/SessionUser'
+        access_token:
+          type: string
+          description: The bearer token for every other call. A signed JWT.
+        expires_in:
+          type: integer
+          description: Seconds until the access token expires. 900 by default.
+        refresh_token:
+          type: string
+          description: The token that buys a new access token. Store it securely. It is used once.
+        refresh_expires_in:
+          type: integer
+          description: Seconds until the refresh token expires. 2592000 by default, which is 30 days.
+    SessionUser:
+      type: object
+      description: The signed-in user.
+      properties:
+        username:
+          type: string
+          description: The sign-in name, in lower case.
+        display_name:
+          type: string
+          description: The name to show. The username when none was given.
+        uuid:
+          type: string
+          description: The unique id of the user.
+        oid:
+          type: string
+          description: The owner id of the user, used on records the user creates.
+        b_id:
+          type: string
+          description: The workspace id. Every user of a deployment shares one workspace.
+    SignupRequest:
+      properties:
+        username:
+          type: string
+          title: Username
+          description: 3 to 64 characters, from letters, digits and `. _ - @ +`. An email address works.
+            Stored in lower case.
+        password:
+          type: string
+          title: Password
+          description: At least 8 characters.
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+          description: The name to show for the user. The username when left out.
+      type: object
+      required:
+      - username
+      - password
+      title: SignupRequest
+    TokenRequest:
+      properties:
+        device_code:
+          type: string
+          title: Device Code
+          description: The `device_code` from Start a device sign-in.
+      type: object
+      required:
+      - device_code
+      title: TokenRequest
+    ValidationError:
+      type: object
+      description: The error body when the request body fails validation.
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              const: BAD_REQUEST
+            message:
+              type: string
+              description: The field that failed and why.
+    WhoAmI:
+      type: object
+      properties:
+        uuid:
+          type: string
+          description: The unique id of the user.
+        primary_oid:
+          type: string
+          description: The owner id of the user.
+        workspace_id:
+          type: string
+          description: The workspace id of the deployment.
+        oid:
+          type: array
+          description: The owner ids of the user. One entry.
+          items:
+            type: string
+        is-paid:
+          type: boolean
+        username:
+          type: string
+          description: The sign-in name of the user.

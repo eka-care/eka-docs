@@ -1,0 +1,1759 @@
+openapi: 3.1.1
+info:
+  x-portal:
+    module: documents
+    label: Documents
+    position: 3
+    icon: file-text
+  title: Vaarta Documents
+  summary: Read the documents of a session, publish the approved note, and collect it as JSON or as a
+    FHIR bundle.
+  description: 'A document is one piece of written output from a session: a transcript, a note for a
+
+    template, or a file you add yourself. These calls read documents, publish the copy a
+
+    user has approved, and manage the earlier material a session draws on.'
+  version: '1'
+  contact:
+    name: National Health Authority India
+  x-abdm-gateway: vaarta
+  x-abdm-module: documents
+  x-abdm-phase: 1
+  x-abdm-roles:
+  - emr
+servers:
+- url: https://{vaarta_host}
+  description: The Vaarta deployment you integrate with. Your administrator gives you the host.
+  variables:
+    vaarta_host:
+      default: vaarta.example.org
+tags:
+- name: Session
+- name: Documents
+- name: Publish
+- name: Context
+security:
+- bearerAuth: []
+paths:
+  /voice/api/v1/sessions/{session_id}:
+    get:
+      summary: Read a session in full
+      operationId: documents_session_get
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The id of the session.
+        example: ses_abc123def456
+      - name: presigned
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: If true, response includes presigned GET URLs for every document. Default false;
+            clients should lazy-load via GET /voice/api/v1/documents/{document_id}.
+          default: false
+          title: Presigned
+        description: Send `true` to receive a download URL, valid for one hour, with every document.
+        example: true
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: string
+          description: Upload URL contract version
+          default: ''
+          title: Version
+        description: Upload URL contract, as on Create a session.
+      responses:
+        '200':
+          description: Every document has settled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionDetails'
+              examples:
+                processed:
+                  summary: A finished session with a transcript and one note
+                  value:
+                    data:
+                      schema_version: '2026-04-30'
+                      session_id: ses_abc123def456
+                      uuid: 5d0e9c1a-7b42-4f6e-8a13-c2b7d9e04f55
+                      wid: '7171'
+                      created_at: 1794479400
+                      expires_at: 1794483000
+                      upload_url: https://vaarta.example.org/voice/v1/sessions/ses_abc123def456/audio
+                      user_status: commit
+                      status: processed
+                      transfer: null
+                      flavour: null
+                      session_details:
+                        oid: patient-1042
+                      audio_matrix: {}
+                      additional_data:
+                        encounter_id: enc-58812
+                      client_generated_files:
+                      - 0.webm
+                      - 1.webm
+                      - 2.webm
+                      encounter_id: ''
+                      documents:
+                      - document_id: 6a1f0b3c-2d4e-4f58-9a7b-1c2d3e4f5a6b
+                        session_id: ses_abc123def456
+                        template_id: transcript
+                        document_name: transcript
+                        type: markdown
+                        document_type: transcript
+                        status: success
+                        errors: []
+                        warnings: []
+                        publish: {}
+                        created_at: 1794479460
+                        presigned_url: null
+                        presigned_url_expires_at: null
+                        lang: raw
+                      - document_id: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+                        session_id: ses_abc123def456
+                        template_id: 3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01
+                        document_name: Clinical Notes
+                        type: markdown
+                        document_type: custom
+                        status: success
+                        errors: []
+                        warnings: []
+                        publish: {}
+                        created_at: 1794479520
+                        presigned_url: null
+                        presigned_url_expires_at: null
+                      context: {}
+                      input_language:
+                      - en
+                      - hi
+                      request_templates:
+                        visual:
+                        - template_id: 3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01
+                      consultation_mode: consultation
+                      model_type: pro
+        '202':
+          description: At least one document is still being written. Read again shortly.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionDetails'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '404':
+          description: No session with this id belongs to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                resource_not_found:
+                  summary: The session id is unknown, or belongs to another user
+                  value:
+                    status: failed
+                    error:
+                      code: resource_not_found
+                      message: 'Session not found: ses_abc123def456'
+                      display_message: 'Session not found: ses_abc123def456'
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unexpected_error:
+                  summary: The server failed
+                  value:
+                    status: failed
+                    error:
+                      code: unexpected_error
+                      message: An unexpected error occurred
+                      display_message: An unexpected error occurred
+                    txn_id: ses_abc123def456
+                    b_id: ''
+      tags:
+      - Session
+      description: 'Returns everything Vaarta holds about a session: its details, its state, and the list
+
+        of its documents with the status of each.
+
+
+        Call it when you open a session that already exists, for example to show an earlier
+
+        consultation. It reads stored state only, so it is quick and safe to repeat.
+
+
+        `202` means at least one document is still being written. `200` means every document
+
+        has settled. Send `presigned=true` to receive a download URL with each document.
+
+        Otherwise call [Read a document](#documents_document_get) for the one you need.'
+  /voice/api/v1/documents/{document_id}:
+    get:
+      summary: Read a document
+      operationId: documents_document_get
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Document Id
+        description: The id of the document, from Read a session in full or from the results of a session.
+        example: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+      - name: tiptap_json
+        in: query
+        required: false
+        description: Send `true` to also receive the saved editor state as `tiptap_json`.
+        schema:
+          type: string
+          enum:
+          - 'true'
+          - 'false'
+      responses:
+        '200':
+          description: The document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEnvelope'
+              examples:
+                published:
+                  summary: A published note in medical mode
+                  value:
+                    status: success
+                    data:
+                      document_id: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+                      session_id: ses_abc123def456
+                      template_id: 3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01
+                      document_name: Clinical Notes
+                      type: markdown
+                      document_type: custom
+                      status: success
+                      errors: []
+                      warnings: []
+                      usage_information: {}
+                      presigned_url: https://files.example.org/signed/documents/0c8a2f7e.md
+                      created_at: 1794479520
+                      updated_at: ''
+                      tip_tap_data: null
+                      ag_ui_data: null
+                      markdown_data: null
+                      published_at: 1794480300
+                      agui_url: https://files.example.org/signed/documents/0c8a2f7e_published.json
+                      fhir_url: https://files.example.org/signed/documents/0c8a2f7e_published.fhir.json
+                      fhir_encrypted: false
+                      vault_document_id: null
+        '400':
+          description: The access token carries no business id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                business_id_required:
+                  summary: The token carries no business id
+                  value:
+                    status: failed
+                    error:
+                      code: business_id_required
+                      message: Business ID is required
+                      display_message: Business ID is required
+                    txn_id: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+                    b_id: ''
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '404':
+          description: The document does not exist, belongs to another user, or has been deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                resource_not_found:
+                  summary: The document id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: resource_not_found
+                      message: 'Document not found: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10'
+                      display_message: 'Document not found: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10'
+                    txn_id: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+                    b_id: ''
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unexpected_error:
+                  summary: The server failed
+                  value:
+                    status: failed
+                    error:
+                      code: unexpected_error
+                      message: An unexpected error occurred
+                      display_message: An unexpected error occurred
+                    txn_id: ses_abc123def456
+                    b_id: ''
+      tags:
+      - Documents
+      description: 'Returns one document with fresh URLs for its content. Only the user who owns the
+
+        document can read it.
+
+
+        `presigned_url` downloads the Markdown content. Once the document has been published,
+
+        `agui_url` downloads the published sections and `fhir_url` the FHIR bundle. Every URL
+
+        is valid for one hour, so call this again when you need the content later.'
+    delete:
+      summary: Delete a document
+      operationId: documents_document_delete
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Document Id
+        description: The id of the document, from Read a session in full or from the results of a session.
+        example: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+      responses:
+        '200':
+          description: The document is deleted, or was already deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+              examples:
+                deleted:
+                  summary: The document is deleted
+                  value:
+                    status: success
+                    message: Document deleted successfully
+                already:
+                  summary: The document was already deleted
+                  value:
+                    status: success
+                    message: Document already deleted
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '404':
+          description: The document does not exist, belongs to another user, or has been deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                resource_not_found:
+                  summary: The document id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: resource_not_found
+                      message: 'Document not found: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10'
+                      display_message: 'Document not found: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10'
+                    txn_id: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+                    b_id: ''
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unexpected_error:
+                  summary: The server failed
+                  value:
+                    status: failed
+                    error:
+                      code: unexpected_error
+                      message: An unexpected error occurred
+                      display_message: An unexpected error occurred
+                    txn_id: ses_abc123def456
+                    b_id: ''
+      tags:
+      - Documents
+      description: 'Removes a document from use. Only the user who owns the document can delete it.
+
+
+        After this, [Read a document](#documents_document_get) and
+
+        [Publish a document](#documents_document_publish) return `404` for it. Deleting a
+
+        document a second time returns `200` again.'
+  /voice/api/v1/sessions/{session_id}/documents/{document_id}/publish:
+    post:
+      summary: Publish a document
+      description: 'Stores the copy of a document that the user has approved and returns URLs to collect
+        it.
+
+        Publishing is how a note leaves Vaarta for your system.
+
+
+        Send the sections of the note as the user last saw them. Vaarta stores them exactly as
+
+        sent and returns `agui_url`, a download URL for that JSON.
+
+
+        In medical mode Vaarta also builds a FHIR bundle from the sections and returns
+
+        `fhir_url`. If the bundle cannot be built, the publish still succeeds: `fhir_url` is
+
+        null and `warnings` carries `fhir_conversion_failed`.
+
+
+        If the session was created with a public key in `additional_data.public_key`, the
+
+        bundle is stored as a JWE that only your private key opens, and `fhir_encrypted` is true.
+
+
+        Every URL is valid for one hour. You can publish a document again. The newer copy
+
+        replaces the older one.'
+      operationId: documents_document_publish
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The id of the session.
+        example: ses_abc123def456
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Document Id
+        description: The id of the document, from Read a session in full or from the results of a session.
+        example: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishDocumentRequest'
+            examples:
+              medical:
+                summary: Two sections, with the patient named for the FHIR bundle
+                value:
+                  sections:
+                  - key: symptoms
+                    display_name: Symptoms
+                    kind: NARRATIVE
+                    payload:
+                      text: Fever for three days.
+                    order: 0
+                    status:
+                      state: ready
+                      error: null
+                    edited_by_user: false
+                  - key: summary
+                    display_name: Summary
+                    kind: NARRATIVE
+                    payload:
+                      text: Viral fever. Review in three days.
+                    order: 1
+                    status:
+                      state: ready
+                      error: null
+                    edited_by_user: true
+                  patient:
+                    identifier: patient-1042
+                    name: Asha Verma
+                    gender: female
+                    birth_date: '1988-04-12'
+                  practitioner:
+                    identifier: prac-207
+                    name: Dr. R. Menon
+      responses:
+        '200':
+          description: The document is published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishEnvelope'
+              examples:
+                medical:
+                  summary: Medical mode, with a FHIR bundle
+                  value:
+                    status: success
+                    data:
+                      document_id: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+                      session_id: ses_abc123def456
+                      published_at: 1794480300
+                      presigned_url: https://files.example.org/signed/documents/0c8a2f7e_published.json
+                      agui_url: https://files.example.org/signed/documents/0c8a2f7e_published.json
+                      fhir_url: https://files.example.org/signed/documents/0c8a2f7e_published.fhir.json
+                      fhir_encrypted: false
+                      vault_document_id: null
+                      warnings: []
+                general:
+                  summary: General mode, with no FHIR bundle
+                  value:
+                    status: success
+                    data:
+                      document_id: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+                      session_id: ses_abc123def456
+                      published_at: 1794480300
+                      presigned_url: https://files.example.org/signed/documents/0c8a2f7e_published.json
+                      agui_url: https://files.example.org/signed/documents/0c8a2f7e_published.json
+                      fhir_url: null
+                      fhir_encrypted: false
+                      vault_document_id: null
+                      warnings: []
+                fhir_failed:
+                  summary: Medical mode, where the bundle could not be built
+                  value:
+                    status: success
+                    data:
+                      document_id: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10
+                      session_id: ses_abc123def456
+                      published_at: 1794480300
+                      presigned_url: https://files.example.org/signed/documents/0c8a2f7e_published.json
+                      agui_url: https://files.example.org/signed/documents/0c8a2f7e_published.json
+                      fhir_url: null
+                      fhir_encrypted: false
+                      vault_document_id: null
+                      warnings:
+                      - code: fhir_conversion_failed
+                        message: The AG-UI document has no clinical content to convert
+        '400':
+          description: The body has no sections, or the public key of the session cannot be used.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ProtocolError'
+                - $ref: '#/components/schemas/ServiceError'
+              examples:
+                BAD_REQUEST:
+                  summary: The body has no sections
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> sections'': List should have at least 1 item after validation,
+                        not 0'
+                bad_request:
+                  summary: The public key of the session is not a usable RSA key
+                  value:
+                    status: failed
+                    error:
+                      code: bad_request
+                      message: public_key must be an RSA public JWK
+                      display_message: public_key must be an RSA public JWK
+                    txn_id: ses_abc123def456
+                    b_id: ''
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '404':
+          description: The session does not exist, or the document is not part of it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                resource_not_found:
+                  summary: The document is not part of this session
+                  value:
+                    status: failed
+                    error:
+                      code: resource_not_found
+                      message: 'Document not found: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10'
+                      display_message: 'Document not found: 0c8a2f7e-5b1d-4c39-9a6e-2f4d7b1c9e10'
+                    txn_id: ses_abc123def456
+                    b_id: ''
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unexpected_error:
+                  summary: The server failed
+                  value:
+                    status: failed
+                    error:
+                      code: unexpected_error
+                      message: An unexpected error occurred
+                      display_message: An unexpected error occurred
+                    txn_id: ses_abc123def456
+                    b_id: ''
+      tags:
+      - Publish
+  /voice/api/v1/documents:
+    post:
+      summary: Add a document to a session
+      operationId: documents_document_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDocumentRequest'
+            examples:
+              context:
+                summary: An earlier report, added as context
+                value:
+                  session_id: ses_abc123def456
+                  type: context
+                  document_name: Discharge summary, March 2026
+        required: true
+      responses:
+        '200':
+          description: The details of an existing document are changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEnvelope'
+        '201':
+          description: The document is created and ready for its content.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEnvelope'
+              examples:
+                created:
+                  summary: A new context document
+                  value:
+                    status: success
+                    data:
+                      document_id: 9e4b7d21-3a6c-4f0e-b815-7c2d9a1e6f34
+                      session_id: ses_abc123def456
+                      template_id: __non_tmp_doc
+                      document_name: Discharge summary, March 2026
+                      type: markdown
+                      document_type: context
+                      status: success
+                      errors: []
+                      warnings: []
+                      usage_information: {}
+                      presigned_url: https://files.example.org/signed/documents/9e4b7d21.md
+                      created_at: 1794479700
+                      updated_at: ''
+        '400':
+          description: A field failed validation, or the editor state is not valid.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ProtocolError'
+                - $ref: '#/components/schemas/ServiceError'
+              examples:
+                BAD_REQUEST:
+                  summary: A field failed validation
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> session_id'': Field required'
+                invalid_tiptap_json:
+                  summary: The editor state is not valid
+                  value:
+                    status: failed
+                    error:
+                      code: invalid_tiptap_json
+                      message: tiptap_json must be a non-empty dict
+                      display_message: tiptap_json must be a non-empty dict
+                    txn_id: ses_abc123def456
+                    b_id: ''
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '404':
+          description: The session does not exist, or the document to change does not.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                resource_not_found:
+                  summary: The session id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: resource_not_found
+                      message: 'Transaction not found: ses_abc123def456'
+                      display_message: 'Transaction not found: ses_abc123def456'
+                    txn_id: ses_abc123def456
+                    b_id: ''
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unexpected_error:
+                  summary: The server failed
+                  value:
+                    status: failed
+                    error:
+                      code: unexpected_error
+                      message: An unexpected error occurred
+                      display_message: An unexpected error occurred
+                    txn_id: ses_abc123def456
+                    b_id: ''
+      tags:
+      - Documents
+      description: 'Creates an empty document in a session and returns a URL to upload its content to.
+
+        Use it to add your own material, for example an earlier report the note should draw on.
+
+
+        Upload the content as plain text or Markdown with an HTTP `PUT` to `presigned_url`,
+
+        with `Content-Type: text/plain`. The URL is valid for one hour.
+
+
+        A document of type `context` is also added to the context of the session. Send
+
+        `document_id` to change the details of an existing document instead of creating one.
+
+        That returns `200` in place of `201`.'
+      parameters:
+      - name: tiptap_json
+        in: query
+        required: false
+        description: Send `true` to store the `tiptap_json` of the body as editor state.
+        schema:
+          type: string
+          enum:
+          - 'true'
+          - 'false'
+  /voice/api/v1/sessions/{session_id}/context:
+    patch:
+      summary: Add to the context of a session
+      operationId: documents_context_add
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The id of the session.
+        example: ses_abc123def456
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContextPatchRequest'
+            examples:
+              add:
+                summary: One earlier session and one attachment
+                value:
+                  context:
+                    past_sessions:
+                    - ses_9f8e7d6c5b4a3210
+                    attachments:
+                    - id: report-7731
+                      patient_id: patient-1042
+      responses:
+        '200':
+          description: The context after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContextEnvelope'
+              examples:
+                merged:
+                  summary: The merged context
+                  value:
+                    status: success
+                    data:
+                      context:
+                        documents: []
+                        past_sessions:
+                        - session_id: ses_9f8e7d6c5b4a3210
+                          date_epoch: 1791887400
+                          title: Follow-up visit
+                        attachments:
+                        - id: report-7731
+                          patient_id: patient-1042
+        '400':
+          description: The body is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtocolError'
+              examples:
+                BAD_REQUEST:
+                  summary: The body has no context
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> context'': Field required'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '404':
+          description: No session with this id belongs to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                resource_not_found:
+                  summary: The session id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: resource_not_found
+                      message: 'Transaction not found: ses_abc123def456'
+                      display_message: 'Transaction not found: ses_abc123def456'
+                    txn_id: ses_abc123def456
+                    b_id: ''
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unexpected_error:
+                  summary: The server failed
+                  value:
+                    status: failed
+                    error:
+                      code: unexpected_error
+                      message: An unexpected error occurred
+                      display_message: An unexpected error occurred
+                    txn_id: ses_abc123def456
+                    b_id: ''
+      tags:
+      - Context
+      description: 'Adds earlier material to a session, so the note can draw on it. Context is three
+
+        lists: earlier sessions, context documents, and attachments from your own system.
+
+
+        Send only the entries to add. Vaarta merges them into what the session already holds
+
+        and drops duplicates. The response carries the whole context after the change.
+
+
+        For an earlier session, send its id. Vaarta fills in its date and title.'
+    delete:
+      summary: Remove from the context of a session
+      description: 'Removes entries from the context of a session. Send the entries to remove, in the
+        same
+
+        shape as [Add to the context](#documents_context_add). This `DELETE` carries a body.
+
+
+        An earlier session is matched by its id, an attachment by its `id`, and a document by
+
+        its id. An entry that is not in the context is ignored. The response carries the whole
+
+        context after the change.'
+      operationId: documents_context_remove
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The id of the session.
+        example: ses_abc123def456
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContextPatchRequest'
+            examples:
+              remove:
+                summary: Remove one attachment
+                value:
+                  context:
+                    attachments:
+                    - id: report-7731
+      responses:
+        '200':
+          description: The context after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContextEnvelope'
+              examples:
+                merged:
+                  summary: The context with the attachment removed
+                  value:
+                    status: success
+                    data:
+                      context:
+                        documents: []
+                        past_sessions:
+                        - session_id: ses_9f8e7d6c5b4a3210
+                          date_epoch: 1791887400
+                          title: Follow-up visit
+                        attachments: []
+        '400':
+          description: The body is not valid, or the access token carries no business id.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ProtocolError'
+                - $ref: '#/components/schemas/ServiceError'
+              examples:
+                BAD_REQUEST:
+                  summary: The body has no context
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> context'': Field required'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '404':
+          description: No session with this id belongs to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                resource_not_found:
+                  summary: The session id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: resource_not_found
+                      message: 'Transaction not found: ses_abc123def456'
+                      display_message: 'Transaction not found: ses_abc123def456'
+                    txn_id: ses_abc123def456
+                    b_id: ''
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                unexpected_error:
+                  summary: The server failed
+                  value:
+                    status: failed
+                    error:
+                      code: unexpected_error
+                      message: An unexpected error occurred
+                      display_message: An unexpected error occurred
+                    txn_id: ses_abc123def456
+                    b_id: ''
+      tags:
+      - Context
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'The access token from sign-in, sent as `Authorization: Bearer <token>`.'
+  schemas:
+    AttachmentItem:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: Your id for the file. An attachment without one is dropped.
+        patient_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Patient Id
+          description: The patient the file belongs to. The default is the patient of the caller's token.
+        patient_oid:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Patient Oid
+          description: Accepted in place of `patient_id`.
+      type: object
+      required:
+      - id
+      title: AttachmentItem
+    AuthError:
+      type: object
+      description: The body the sign-in check returns before a request reaches a handler.
+      required:
+      - detail
+      properties:
+        detail:
+          type: string
+          enum:
+          - missing_token
+          - token_expired
+          - session_expired
+          - invalid_token
+    ContextEnvelope:
+      type: object
+      required:
+      - status
+      - data
+      properties:
+        status:
+          type: string
+          const: success
+        data:
+          type: object
+          properties:
+            context:
+              type: object
+              description: The whole context of the session after the change.
+              properties:
+                documents:
+                  type: array
+                  items:
+                    type: string
+                past_sessions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      session_id:
+                        type: string
+                      date_epoch:
+                        type:
+                        - integer
+                        - 'null'
+                        description: When that session was created, in epoch seconds.
+                      title:
+                        type:
+                        - string
+                        - 'null'
+                        description: The title of that session, when it has one.
+                attachments:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      patient_id:
+                        type: string
+    ContextPatchRequest:
+      properties:
+        context:
+          $ref: '#/components/schemas/TransactionContext'
+      type: object
+      required:
+      - context
+      title: ContextPatchRequest
+    CreateDocumentRequest:
+      properties:
+        document_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Document Id
+          description: Leave it out to create a document. Send the id of an existing document to change
+            its details instead.
+        session_id:
+          type: string
+          title: Session Id
+          description: The session the document belongs to.
+        template_id:
+          type: string
+          title: Template Id
+          default: __non_tmp_doc
+          description: The template the document is for. Leave it out for a document with no template.
+        type:
+          $ref: '#/components/schemas/DocumentType'
+          default: custom
+          description: What kind of document this is. Default `custom`. `context` also adds the document
+            to the context of the session.
+        status:
+          type: string
+          title: Status
+          default: in-progress
+          description: Ignored on create, where the status is set to `success`.
+        document_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Document Name
+          description: The name shown to the user.
+        errors:
+          items: {}
+          type: array
+          title: Errors
+          description: Leave it out.
+        warnings:
+          items: {}
+          type: array
+          title: Warnings
+          description: Leave it out.
+        usage_information:
+          additionalProperties: true
+          type: object
+          title: Usage Information
+          description: Leave it out.
+        prompt_path:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Prompt Path
+          description: Leave it out.
+        init_doc:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Init Doc
+          description: Leave it out.
+        created_at:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Created At
+          description: Ignored. Vaarta sets it.
+        commit_at:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Commit At
+          description: Ignored. Vaarta sets it.
+        processed_at:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Processed At
+          description: Ignored. Vaarta sets it.
+        updated_at:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Updated At
+          description: Leave it out.
+        publish:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Publish
+        tiptap_json:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Tiptap Json
+          description: Editor state. Stored only when the query carries `tiptap_json=true`.
+        publish_status:
+          description: Leave it out.
+      type: object
+      required:
+      - session_id
+      title: CreateDocumentRequest
+    Document:
+      type: object
+      properties:
+        document_id:
+          type: string
+          description: The id of the document.
+        session_id:
+          type: string
+          description: The session the document belongs to.
+        template_id:
+          type: string
+          description: The template the document was written for. `__non_tmp_doc` when it has none.
+        document_name:
+          type: string
+          description: The name shown to the user.
+        type:
+          type: string
+          description: The format of the stored content. Always `markdown`.
+        document_type:
+          type: string
+          enum:
+          - context
+          - transcript
+          - custom
+          - notes
+          - integration
+          description: What kind of document this is.
+        status:
+          type: string
+          description: '`success` when the content is ready, `in-progress` while it is being written.'
+        errors:
+          type: array
+          items: {}
+          description: Problems that stopped the document being written.
+        warnings:
+          type: array
+          items: {}
+          description: Problems that did not stop it.
+        usage_information:
+          type: object
+          description: Model usage recorded for the document.
+        presigned_url:
+          type:
+          - string
+          - 'null'
+          description: A URL for the Markdown content, valid for one hour. An upload URL on Create a document,
+            a download URL on Read a document.
+        created_at:
+          description: When the document was created, in epoch seconds.
+        updated_at:
+          description: When the document last changed.
+        tip_tap_data:
+          description: The editor state saved for the document, or null. Read a document only.
+        ag_ui_data:
+          description: The sections as last saved by the editor, or null. Read a document only.
+        markdown_data:
+          type:
+          - string
+          - 'null'
+          description: The same URL as `presigned_url` when editor state exists, otherwise null. Read
+            a document only.
+        published_at:
+          type:
+          - integer
+          - 'null'
+          description: When the document was last published, in epoch seconds. Null until it is published.
+        agui_url:
+          type:
+          - string
+          - 'null'
+          description: A download URL for the published sections, valid for one hour. Null until published.
+        fhir_url:
+          type:
+          - string
+          - 'null'
+          description: A download URL for the published FHIR bundle, valid for one hour. Null when there
+            is none.
+        fhir_encrypted:
+          type: boolean
+          description: True when the FHIR bundle is stored as a JWE for the key the session carried.
+        vault_document_id:
+          type:
+          - string
+          - 'null'
+          description: The id of the copy filed in the patient's records, when the deployment files one.
+    DocumentEnvelope:
+      type: object
+      required:
+      - status
+      - data
+      properties:
+        status:
+          type: string
+          const: success
+        data:
+          $ref: '#/components/schemas/Document'
+    DocumentType:
+      type: string
+      enum:
+      - context
+      - transcript
+      - custom
+      - notes
+      - integration
+      title: DocumentType
+    MessageEnvelope:
+      type: object
+      required:
+      - status
+      - message
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+    PastSessionRef:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+          description: The id of the earlier session.
+        date_epoch:
+          anyOf:
+          - {}
+          - type: 'null'
+          title: Date Epoch
+          description: Ignored. Vaarta reads the date from that session.
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+          description: Ignored. Vaarta reads the title from that session.
+      type: object
+      required:
+      - session_id
+      title: PastSessionRef
+    ProtocolError:
+      type: object
+      description: The error body of a request that failed validation.
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              description: Machine-readable code. Branch on this, never on the message.
+            message:
+              type: string
+              description: A sentence for a developer to read.
+    PublishDocumentRequest:
+      properties:
+        sections:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          minItems: 1
+          title: Sections
+          description: The sections of the note as the user approved them, at least one. Stored exactly
+            as sent.
+        patient:
+          anyOf:
+          - $ref: '#/components/schemas/PublishPartyRequest'
+          - type: 'null'
+          description: Facts about the patient for the FHIR bundle. Used in medical mode only.
+        practitioner:
+          anyOf:
+          - $ref: '#/components/schemas/PublishPartyRequest'
+          - type: 'null'
+          description: Facts about the practitioner for the FHIR bundle. Used in medical mode only.
+      additionalProperties: true
+      type: object
+      required:
+      - sections
+      title: PublishDocumentRequest
+      description: The sections the user approved, with optional facts about the patient and the practitioner.
+    PublishEnvelope:
+      type: object
+      required:
+      - status
+      - data
+      properties:
+        status:
+          type: string
+          const: success
+        data:
+          type: object
+          properties:
+            document_id:
+              type: string
+            session_id:
+              type: string
+            published_at:
+              type: integer
+              description: When the document was published, in epoch seconds.
+            presigned_url:
+              type: string
+              description: The same URL as `agui_url`.
+            agui_url:
+              type: string
+              description: A download URL for the published sections as JSON, valid for one hour.
+            fhir_url:
+              type:
+              - string
+              - 'null'
+              description: A download URL for the FHIR bundle, valid for one hour. Null in general mode
+                and when the bundle could not be built.
+            fhir_encrypted:
+              type: boolean
+              description: True when `fhir_url` returns a compact JWE instead of JSON.
+            vault_document_id:
+              type:
+              - string
+              - 'null'
+              description: The id of the copy filed in the patient's records, when the deployment files
+                one.
+            warnings:
+              type: array
+              description: What went wrong without failing the publish.
+              items:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - fhir_conversion_failed
+                    - vault_upload_failed
+                  message:
+                    type: string
+    PublishPartyRequest:
+      properties:
+        identifier:
+          type: string
+          title: Identifier
+          default: ''
+          description: Your identifier for the person. For a patient, the default is the patient identifier
+            of the session.
+        name:
+          type: string
+          title: Name
+          default: ''
+          description: The full name.
+        gender:
+          type: string
+          title: Gender
+          default: ''
+          description: The gender, for a patient.
+        birth_date:
+          type: string
+          title: Birth Date
+          default: ''
+          description: The date of birth, for a patient.
+        phone:
+          type: string
+          title: Phone
+          default: ''
+          description: The phone number, for a patient.
+      type: object
+      title: PublishPartyRequest
+      description: Facts about a person named in the FHIR bundle.
+    ServiceError:
+      type: object
+      description: The error body of an error raised inside the service layer.
+      required:
+      - status
+      - error
+      properties:
+        status:
+          type: string
+          const: failed
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              description: Machine-readable code. Branch on this, never on the message.
+            message:
+              type: string
+            display_message:
+              type: string
+              description: The same sentence, safe to show to a user.
+        txn_id:
+          type: string
+          description: The session id or document id the error belongs to.
+        b_id:
+          type: string
+          description: The business id of the caller, or an empty string.
+    SessionDetails:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          properties:
+            schema_version:
+              type: string
+              description: Changes only when the shape changes in a way that breaks a client.
+            session_id:
+              type: string
+            uuid:
+              type: string
+              description: The id of the user who owns the session.
+            wid:
+              type: string
+              description: The business id the session belongs to.
+            created_at:
+              type:
+              - integer
+              - 'null'
+              description: When the session was created, in epoch seconds.
+            expires_at:
+              type:
+              - integer
+              - 'null'
+              description: One hour after `created_at`, in epoch seconds.
+            upload_url:
+              description: Where audio for the session is uploaded.
+            user_status:
+              type:
+              - string
+              - 'null'
+              description: The recording state. `commit` once the session has been ended.
+            status:
+              type: string
+              enum:
+              - in-progress
+              - processed
+              description: '`in-progress` until the session is ended, then `processed`.'
+            transfer:
+              type:
+              - string
+              - 'null'
+            flavour:
+              type:
+              - string
+              - 'null'
+              description: The client that created the session.
+            session_details:
+              type: object
+              description: The details of the patient or the meeting.
+            additional_data:
+              type: object
+              description: The pass-through data sent when the session was created.
+            audio_matrix:
+              type: object
+              description: Always empty.
+            client_generated_files:
+              type: array
+              items:
+                type: string
+              description: The audio files of the session.
+            encounter_id:
+              type: string
+            documents:
+              type: array
+              description: Every document of the session.
+              items:
+                type: object
+                properties:
+                  document_id:
+                    type: string
+                  session_id:
+                    type: string
+                  template_id:
+                    type: string
+                  document_name:
+                    type: string
+                  type:
+                    type: string
+                    description: Always `markdown`.
+                  document_type:
+                    type: string
+                    enum:
+                    - context
+                    - transcript
+                    - custom
+                    - notes
+                    - integration
+                  status:
+                    type: string
+                    description: '`in-progress`, `success` or a failure state.'
+                  errors:
+                    type: array
+                    items: {}
+                  warnings:
+                    type: array
+                    items: {}
+                  publish:
+                    type: object
+                  created_at:
+                    type: integer
+                  presigned_url:
+                    type:
+                    - string
+                    - 'null'
+                    description: A download URL, present only when you sent `presigned=true`.
+                  presigned_url_expires_at:
+                    type:
+                    - integer
+                    - 'null'
+                    description: When `presigned_url` stops working, in epoch seconds.
+                  lang:
+                    type: string
+                    description: The language of a transcript document, or `raw`.
+            context:
+              type: object
+              description: The earlier material the session draws on.
+            input_language:
+              description: The languages spoken in the audio.
+            request_templates:
+              type: object
+              description: The templates the session was asked to write.
+            consultation_mode:
+              type:
+              - string
+              - 'null'
+            model_type:
+              type:
+              - string
+              - 'null'
+    TransactionContext:
+      properties:
+        past_sessions:
+          anyOf:
+          - items:
+              anyOf:
+              - type: string
+              - $ref: '#/components/schemas/PastSessionRef'
+            type: array
+          - type: 'null'
+          title: Past Sessions
+          description: Earlier sessions of the same patient or meeting, as session ids.
+        documents:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Documents
+          description: Ids of documents of type `context`.
+        attachments:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/AttachmentItem'
+            type: array
+          - type: 'null'
+          title: Attachments
+          description: Files from your own system, each with your `id` for it.
+      type: object
+      title: TransactionContext

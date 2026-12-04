@@ -1,0 +1,597 @@
+openapi: 3.1.1
+info:
+  x-portal:
+    module: agent
+    label: Agent runs
+    position: 5
+    icon: sparkles
+  title: Vaarta Agent runs
+  summary: Stream a document as it is written from a session's transcript, and edit a document by chat.
+  description: 'Three calls that answer with a stream of AG-UI events, sent as server-sent events.
+
+    Use them when you build your own screen for the note and want it to fill in live.
+
+    An integration that only needs the finished note polls Read a session instead.'
+  version: '0.1'
+  contact:
+    name: National Health Authority India
+  x-abdm-gateway: vaarta
+  x-abdm-module: agent
+  x-abdm-phase: 1
+  x-abdm-roles:
+  - emr
+servers:
+- url: https://{vaarta_host}
+  description: The Vaarta deployment you integrate with. Your administrator gives you the host.
+  variables:
+    vaarta_host:
+      default: vaarta.example.org
+tags:
+- name: Runs
+- name: Documents
+security:
+- bearerAuth: []
+paths:
+  /voice/v1/scribe/agent/runs/{template_id}:
+    post:
+      tags:
+      - Runs
+      summary: Start a run
+      operationId: agent_runs_start
+      parameters:
+      - name: template_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Template Id
+        description: The template to write the document for.
+        example: 7c2e1a54-9b3d-4e8f-a1c2-5d6e7f8a9b02
+      - name: document_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Document Id
+        description: An existing document of this session to stream again.
+      - name: template_model
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Template Model
+        description: The model to write with, when the deployment allows a choice. A model that is not
+          allowed is refused.
+      - name: model
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        description: An older name for `template_model`. `template_model` wins when both are sent.
+      responses:
+        '200':
+          description: The stream is open. Read events until `RUN_FINISHED` or `RUN_ERROR`.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: One AG-UI event per `data:` line, each followed by a blank line.
+        '400':
+          description: The body is not a valid run input, the model is not allowed, or the document has
+            been edited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentError'
+              examples:
+                invalid_body:
+                  summary: A required field is missing
+                  value:
+                    detail: 'invalid RunAgentInput body: <validation detail>'
+                unsupported_model:
+                  summary: The model is not on the deployment's list
+                  value:
+                    detail: 'unsupported model ''model-x''; allowed: model-a, model-b'
+                edited_document:
+                  summary: The document has been edited by hand
+                  value:
+                    detail: document doc_9f2c41 already has edited content; fetch the tiptap document
+                      instead of streaming
+        '401':
+          description: The access token has expired, or it does not identify a user.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/AuthError'
+                - $ref: '#/components/schemas/AgentError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+                no_user:
+                  summary: The token carries no user id
+                  value:
+                    detail: identity missing uuid claim
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '404':
+          description: The session, its transcript, the template or the document does not exist for this
+            user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentError'
+              examples:
+                no_transcript:
+                  summary: The session has no transcript yet
+                  value:
+                    detail: transcript document not found for session ses_abc123def456
+                session_not_found:
+                  summary: The session belongs to another user
+                  value:
+                    detail: session ses_abc123def456 not found
+                template_not_found:
+                  summary: The template id is unknown
+                  value:
+                    detail: template 7c2e1a54-9b3d-4e8f-a1c2-5d6e7f8a9b02 not found
+                document_not_found:
+                  summary: The document is not part of this session
+                  value:
+                    detail: document doc_9f2c41 not found
+        '500':
+          description: The inputs for the run could not be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentError'
+              examples:
+                resolve_failed:
+                  summary: The transcript or the session could not be read
+                  value:
+                    detail: 'failed to resolve run inputs: connection refused'
+      description: 'Writes a document for a template from the transcript of a session, and streams it
+        as
+
+        it is written. The session must be ended and its transcript ready.
+
+
+        Send the session id as `threadId`. Each call without `document_id` creates a new
+
+        document. Pass `document_id` to stream a document again: a finished document is
+
+        replayed from its saved state, and an unfinished one is written again.
+
+
+        The stream opens with `RUN_STARTED` and a `STATE_SNAPSHOT`. Each section then arrives
+
+        as a `STATE_DELTA`. A last `STATE_SNAPSHOT` and `RUN_FINISHED` close it.
+
+
+        The order and the shape of every event are on
+
+        [Agent events](/docs/vaarta/v1/concepts/agent-events).
+
+
+        A run pauses when the agent calls one of the `tools` you sent. The stream then ends
+
+        without `RUN_FINISHED`. Answer with [Resume a run](#agent_runs_resume) within 30
+
+        minutes.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunInput'
+            examples:
+              run:
+                summary: A run that never pauses
+                value:
+                  threadId: ses_abc123def456
+                  runId: run-7f3a
+                  state: {}
+                  messages: []
+                  tools: []
+                  context: []
+                  forwardedProps: {}
+  /voice/v1/scribe/agent/runs/{template_id}/resume:
+    post:
+      tags:
+      - Runs
+      summary: Resume a paused run
+      operationId: agent_runs_resume
+      parameters:
+      - name: template_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Template Id
+        description: The template to write the document for.
+        example: 7c2e1a54-9b3d-4e8f-a1c2-5d6e7f8a9b02
+      - name: template_model
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Template Model
+        description: The model to write with, when the deployment allows a choice. A model that is not
+          allowed is refused.
+      - name: model
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        description: An older name for `template_model`.
+      responses:
+        '200':
+          description: The stream is open. Read events until `RUN_FINISHED` or `RUN_ERROR`.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: One AG-UI event per `data:` line, each followed by a blank line.
+        '400':
+          description: The body is not a valid resume input, or the model is not allowed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentError'
+              examples:
+                invalid_body:
+                  summary: A required field is missing
+                  value:
+                    detail: 'invalid AgUiResumeInput body: <validation detail>'
+        '401':
+          description: The access token has expired, or it does not identify a user.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/AuthError'
+                - $ref: '#/components/schemas/AgentError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+                no_user:
+                  summary: The token carries no user id
+                  value:
+                    detail: identity missing uuid claim
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '404':
+          description: The session, its transcript or the template does not exist for this user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentError'
+              examples:
+                session_not_found:
+                  summary: The session belongs to another user
+                  value:
+                    detail: session ses_abc123def456 not found
+        '500':
+          description: The inputs for the run could not be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentError'
+              examples:
+                resolve_failed:
+                  summary: The transcript or the session could not be read
+                  value:
+                    detail: 'failed to resolve run inputs: connection refused'
+      description: 'Continues a run that paused on one of your tools. Send what the tool returned, and
+        the
+
+        stream carries on from where it stopped.
+
+
+        A run pauses when its stream ends after a `TOOL_CALL_START` and `TOOL_CALL_END` for
+
+        one of your tools, with no `RUN_FINISHED`.
+
+
+        Send the `toolCallId` of that event as `tool_call_id`, with the same session id and
+
+        run id. The field names in this body use underscores.
+
+
+        The stream opens with `TOOL_CALL_RESULT`, then follows the order of
+
+        [Start a run](#agent_runs_start).
+
+
+        A pause is kept for 30 minutes. After that the stream carries a single `RUN_ERROR`
+
+        with code `paused_run_expired`. Start a new run.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResumeInput'
+            examples:
+              resume:
+                summary: The user confirmed the question
+                value:
+                  thread_id: ses_abc123def456
+                  run_id: run-7f3a
+                  tool_call_id: call_Jx81
+                  tool_result:
+                    confirmed: true
+  /voice/v1/scribe/agent/documents/{document_id}/chat:
+    post:
+      tags:
+      - Documents
+      summary: Edit a document by chat
+      operationId: agent_documents_chat
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Document Id
+        description: The document the chat is about.
+        example: doc_9f2c41
+      responses:
+        '200':
+          description: The stream is open. Read events until `RUN_FINISHED` or `RUN_ERROR`.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: One AG-UI event per `data:` line, each followed by a blank line.
+        '400':
+          description: The body is not valid, or `thread_id`, `run_id` or `message` is empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentError'
+              examples:
+                empty_message:
+                  summary: The message is blank
+                  value:
+                    detail: message is required.
+                invalid_body:
+                  summary: A required field is missing
+                  value:
+                    detail: 'invalid DocumentChatInput body: <validation detail>'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+      description: 'Runs one turn of a chat about a document. The user asks a question or asks for a
+
+        change, and the stream carries the answer and the changed document.
+
+
+        Send the document as it stands on your screen in `document_markdown`, and the earlier
+
+        turns in `history`. Vaarta stores neither, so send both on every turn.
+
+
+        An answer arrives as `TEXT_MESSAGE_CHUNK` events. A change arrives as a `STATE_DELTA`
+
+        that replaces `/document_markdown`.
+
+
+        The last `STATE_SNAPSHOT` holds the final markdown. Put it on screen, and save it
+
+        yourself. This call does not save it.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatInput'
+            examples:
+              edit:
+                summary: Ask for a change to one section
+                value:
+                  thread_id: ses_abc123def456
+                  run_id: chat-0c1d
+                  message: Add paracetamol 500 mg twice a day for three days to the medications.
+                  document_markdown: '## Chief complaint
+
+                    Fever for three days
+
+
+                    ## Medications
+
+                    None'
+                  history: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'The access token from sign-in, sent as `Authorization: Bearer <token>`.'
+  schemas:
+    AgentError:
+      type: object
+      description: The error body of a call that is refused before the stream opens.
+      required:
+      - detail
+      properties:
+        detail:
+          type: string
+          description: A sentence that names the cause. Branch on the HTTP status.
+    AuthError:
+      type: object
+      description: The body the sign-in check returns before a request reaches a handler.
+      required:
+      - detail
+      properties:
+        detail:
+          type: string
+          enum:
+          - missing_token
+          - token_expired
+          - session_expired
+          - invalid_token
+    ChatHistoryMessage:
+      type: object
+      required:
+      - role
+      - content
+      properties:
+        role:
+          type: string
+          enum:
+          - user
+          - assistant
+        content:
+          type: string
+    ChatInput:
+      type: object
+      required:
+      - thread_id
+      - run_id
+      - message
+      properties:
+        thread_id:
+          type: string
+          description: The session id the document belongs to.
+        run_id:
+          type: string
+          description: Your own id for this turn.
+        message:
+          type: string
+          description: What the user typed. It must not be blank.
+        document_markdown:
+          type: string
+          description: The document as it stands on your screen, as markdown. Send it on every turn.
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatHistoryMessage'
+          description: The earlier turns of this chat, oldest first. Vaarta keeps no chat history.
+    ResumeInput:
+      type: object
+      required:
+      - thread_id
+      - run_id
+      - tool_call_id
+      - tool_result
+      properties:
+        thread_id:
+          type: string
+          description: The session id of the paused run.
+        run_id:
+          type: string
+          description: The `runId` you sent when you started the run.
+        tool_call_id:
+          type: string
+          description: The `toolCallId` of the `TOOL_CALL_START` event the run paused on.
+        tool_result:
+          description: What your tool returned. A string is passed as it is. Any other JSON value is serialised.
+    RunInput:
+      type: object
+      description: The AG-UI `RunAgentInput` body.
+      required:
+      - threadId
+      - runId
+      - state
+      - messages
+      - tools
+      - context
+      - forwardedProps
+      properties:
+        threadId:
+          type: string
+          description: The session id. The document is written from this session's transcript.
+        runId:
+          type: string
+          description: Your own id for this run. You need it to resume a paused run.
+        state:
+          type: object
+          description: Required by the protocol. Send `{}`. The value is not read.
+        messages:
+          type: array
+          items:
+            type: object
+          description: Required by the protocol. Send `[]`. The value is not read.
+        tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/UiTool'
+          description: The tools your screen offers. Send `[]` for a run that never pauses.
+        context:
+          type: array
+          items:
+            type: object
+          description: Required by the protocol. Send `[]`. The value is not read.
+        forwardedProps:
+          type: object
+          description: Required by the protocol. Send `{}`. The value is not read.
+    UiTool:
+      type: object
+      description: A tool your screen offers to the agent. The run pauses when the agent calls it.
+      required:
+      - name
+      - description
+      properties:
+        name:
+          type: string
+          description: The tool name. It comes back as `toolCallName` when the agent calls it.
+        description:
+          type: string
+          description: When the agent should call the tool, in plain words.
+        parameters:
+          type: object
+          description: A JSON Schema for the arguments the agent passes.

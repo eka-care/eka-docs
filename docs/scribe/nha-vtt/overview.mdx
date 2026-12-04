@@ -1,0 +1,59 @@
+---
+title: "Integrate with Aarogya Vaarta"
+description: "What Aarogya Vaarta does, the two ways to integrate with it, and the order to build an integration in."
+sidebarTitle: "About Aarogya Vaarta"
+type: overview
+icon: "building-columns"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+Aarogya Vaarta listens to a conversation and writes it up. It records the audio, transcribes it, and produces a structured document: clinical notes from a consultation, or minutes from a meeting. Your application starts the recording and receives the finished document.
+
+<Info>
+Aarogya Vaarta is NHA's self-hostable scribe. Each deployment runs on its own host, so every call goes there, not to Eka's hosted [EkaScribe API](/api-sdk/scribe/sessions/overview) at `api.eka.care`.
+</Info>
+
+## Choose how to integrate
+
+| | Embed | API |
+| --- | --- | --- |
+| What you build | A button that opens Vaarta, and a handler that receives the note | Recording, upload, polling and your own screen for the result |
+| Who records the audio | Vaarta | Your application |
+| Who shows the note for editing | Vaarta | Your application |
+| Best for | An EMR or HMIS that wants a scribe inside its consultation screen | A device, a mobile app or a workflow with its own recorder |
+| Start at | [EMR embed](/docs/scribe/nha-vtt/embed/overview) | [Record your first note](/docs/scribe/nha-vtt/api/first-note) |
+
+Both routes need a user account on a Vaarta deployment. The embed is the shorter route. The API gives you control of the recording and the screen. In medical mode, a published note also comes back as a FHIR bundle.
+
+<CardGroup cols={2}>
+  <Card title="API integration" icon="terminal" href="/docs/scribe/nha-vtt/api/first-note">
+    Take one recording through the API with curl, from discovery to a finished note.
+  </Card>
+  <Card title="Embedded integration" icon="window-maximize" href="/docs/scribe/nha-vtt/embed/overview">
+    Open Vaarta's own screen from your EMR and receive the note in a handler.
+  </Card>
+  <Card title="API reference" icon="code" href="/api-sdk/scribe/nha-vtt/overview">
+    Every module and its calls: auth, sessions, documents, templates and agent runs.
+  </Card>
+  <Card title="Test cases" icon="list-check" href="/docs/scribe/nha-vtt/api/test-cases">
+    The checks each module must pass before you go live.
+  </Card>
+</CardGroup>
+
+## Build in this order
+
+1. **Sign in.** Choose a sign-in method and get an access token. See [Authentication](/api-sdk/scribe/nha-vtt/auth/overview).
+2. **Record.** Open a session, upload audio and read the result. See [Sessions](/api-sdk/scribe/nha-vtt/sessions/overview).
+3. **Publish.** Send the edited document back and receive its final form. See [Documents](/api-sdk/scribe/nha-vtt/documents/overview).
+4. **Shape the output.** Add your own templates when the standard ones do not fit. See [Templates](/api-sdk/scribe/nha-vtt/templates/overview).
+5. **Test.** Run the [test cases](/docs/scribe/nha-vtt/api/test-cases) for every module you built.
+
+An embed integration needs step 1 and the [EMR embed](/docs/scribe/nha-vtt/embed/overview) pages only.
+
+## What a deployment decides
+
+A Vaarta deployment runs in one of two modes, and the mode sets which templates and document sections exist. Read the mode from the deployment before you assume either. See [Modes](/docs/scribe/nha-vtt/api/modes).
+
+## How you know it worked
+
+[Record your first note](/docs/scribe/nha-vtt/api/first-note) ends with a transcript and a note on your screen. If you reach that, your host, your account and your token are all correct.

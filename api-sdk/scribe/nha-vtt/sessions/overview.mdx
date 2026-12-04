@@ -1,0 +1,98 @@
+---
+title: "Sessions"
+sidebarTitle: "Overview"
+description: "Record a conversation in Aarogya Vaarta, upload its audio, and read back the transcript and the structured note."
+type: overview
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+A session is one recorded conversation. You create it, upload audio to it, end it, and read back the transcript and one document per template. These are the session calls of the MedScribeAlliance protocol, version 0.1.
+
+- Twelve calls, all under `/voice/v1`.
+- Poll for results, or register a [webhook](/docs/scribe/nha-vtt/api/webhooks) to be told when they are ready.
+- End a session within one hour of creating it.
+- Audio goes up as numbered chunks of 20 seconds or less, or as one complete file.
+- Every call except discovery needs a bearer token from [sign-in](/api-sdk/scribe/nha-vtt/auth/overview).
+
+## Prerequisites
+
+- The host of your Vaarta deployment.
+- A user account on that deployment, and an access token for it. See [Authentication](/api-sdk/scribe/nha-vtt/auth/overview).
+- Audio in a format the [discovery document](/api-sdk/scribe/nha-vtt/sessions/discovery-get) lists.
+
+## Base URL
+
+| Environment | Base URL |
+| --- | --- |
+| Your deployment | `https://<vaarta_host>`, the host your administrator gives you |
+| Local | `http://localhost:8000` |
+
+## How a session runs
+
+```mermaid
+sequenceDiagram
+    participant App as Your application
+    participant V as Vaarta
+    App->>V: GET /voice/v1/.well-known/medscribealliance
+    App->>V: GET /voice/v1/templates
+    App->>V: POST /voice/v1/sessions
+    V-->>App: 201 session_id, upload_url
+    loop every chunk
+        App->>V: POST /voice/v1/sessions/{id}/audio/audio_N.webm
+    end
+    App->>V: POST /voice/v1/sessions/{id}/end
+    V-->>App: 202 processing
+    loop until 200
+        App->>V: GET /voice/v1/sessions/{id}
+        V-->>App: 202 keep polling
+    end
+    V-->>App: 200 transcript and documents
+```
+
+The states a session passes through are on [Session lifecycle](/docs/scribe/nha-vtt/api/session-lifecycle).
+
+## What to build
+
+| Call | Build it | Why |
+| --- | --- | --- |
+| [Read what this deployment supports](/api-sdk/scribe/nha-vtt/sessions/discovery-get) | Mandatory | Audio formats, languages and limits differ by deployment |
+| [List the templates](/api-sdk/scribe/nha-vtt/sessions/templates-list) | Mandatory | A template id that is not in the list is refused |
+| [Create a session](/api-sdk/scribe/nha-vtt/sessions/session-create) | Mandatory | Opens the session and returns the upload URL |
+| [Upload audio](/api-sdk/scribe/nha-vtt/sessions/audio-upload) | Mandatory | Carries the recording |
+| [End a session](/api-sdk/scribe/nha-vtt/sessions/session-end) | Mandatory | Nothing is processed until you end the session |
+| [Read a session](/api-sdk/scribe/nha-vtt/sessions/session-get) | Mandatory | Where the transcript and documents come from |
+| [Update a session](/api-sdk/scribe/nha-vtt/sessions/session-update) | Optional | The patient or template became known after the session opened |
+| [Stream a saved document](/api-sdk/scribe/nha-vtt/sessions/template-process) | Optional | You show a saved document in your own screen |
+| [Register a webhook](/api-sdk/scribe/nha-vtt/sessions/webhook-register) | Optional | You want to be told when processing finishes instead of polling |
+| [List your webhooks](/api-sdk/scribe/nha-vtt/sessions/webhook-list) | Optional | You check what is registered |
+| [Delete a webhook](/api-sdk/scribe/nha-vtt/sessions/webhook-delete) | Optional | You change the address or stop deliveries |
+
+## Chunked or single upload
+
+| | `chunked` | `single` |
+| --- | --- | --- |
+| Use it when | You record live in your own application | You already hold a complete recording |
+| Calls to Upload audio | One per chunk | One |
+| File names | Numbered in order: `audio_0.webm`, `audio_1.webm` | Any name with the right extension |
+| Transcription starts | As each chunk lands | When the file lands |
+
+## When it goes wrong
+
+Every error code these calls return is on [Sessions errors](/api-sdk/scribe/nha-vtt/sessions/errors). Three behaviours to code for from the start:
+
+- `401` with `token_expired` means refresh the access token and send the same request again.
+- `202` from Read a session is not an error. Keep polling, or wait for a [webhook](/docs/scribe/nha-vtt/api/webhooks).
+- `410` is reserved for a session that passed `expires_at` without being ended. Create a new session and upload again.
+
+## Certification
+
+The checks your integration must pass are on [Sessions test cases](/docs/scribe/nha-vtt/api/test-cases).
+
+## Next steps
+
+- [Record your first note](/docs/scribe/nha-vtt/api/first-note) walks the six mandatory calls with curl.
+- [Session lifecycle](/docs/scribe/nha-vtt/api/session-lifecycle) explains each state and what moves a session out of it.

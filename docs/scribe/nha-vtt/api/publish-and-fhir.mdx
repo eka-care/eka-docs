@@ -1,0 +1,93 @@
+---
+title: "Publish and FHIR"
+description: "What Aarogya Vaarta stores when a document is published, how the FHIR bundle is built in medical mode, and how long each download URL lives."
+type: guide
+icon: "file-export"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+Publishing fixes the copy of a note that a user has approved. Aarogya Vaarta stores that copy and gives your system URLs to collect it: the sections as JSON, and in medical mode a FHIR bundle.
+
+## What publish stores
+
+[Publish a document](/api-sdk/scribe/nha-vtt/documents/document-publish) takes the sections as the user last saw them, edits included. Vaarta adds `session_id`, `document_id` and `published_at`, and stores the result.
+
+| File | Returned as | Mode | Content |
+| --- | --- | --- | --- |
+| Published sections | `agui_url`, and `presigned_url` with the same value | Both | JSON: your `sections` and any other fields of the body |
+| FHIR bundle | `fhir_url` | Medical | JSON, a FHIR bundle of type `collection` |
+| Encrypted FHIR bundle | `fhir_url`, with `fhir_encrypted` true | Medical, when the session carried a public key | A compact JWE |
+
+The published sections are the record, stored exactly as sent. The FHIR bundle is built from them. Publishing again replaces both files.
+
+Every URL is valid for one hour. [Read a document](/api-sdk/scribe/nha-vtt/documents/document-get) returns fresh ones.
+
+## How the FHIR bundle is built
+
+Each section becomes FHIR resources according to its `kind`.
+
+| Section `kind` | Becomes |
+| --- | --- |
+| `DIAGNOSIS` | Conditions met in this encounter |
+| `PATIENT_MEDICAL_HISTORY` | Medical history |
+| `VITAL_TABLE` | Vital sign observations |
+| `LAB_RESULTS` | Laboratory results |
+| `LAB_INVESTIGATIONS` | Tests ordered |
+| `EXAMINATION_FINDINGS` | Examination findings |
+| `SYMPTOMS` | Symptoms |
+| `FAMILY_HISTORY` | Family history |
+| `MEDICATION_TABLE` | Medication history or prescribed medication, by the heading |
+| `PROCEDURES` | Procedures performed or advised, by the heading |
+| Any other kind | Matched by the words in its key and heading, or kept as a clinical note |
+
+Three rules hold for every bundle:
+
+- Free text is never coded. It is carried as text.
+- A date that cannot be read is kept as a note. It is never guessed.
+- The practitioner is a `Practitioner` resource, referenced from the encounter and from every medication and service request.
+
+## Who the patient and practitioner are
+
+| | Value used | Override in the publish body |
+| --- | --- | --- |
+| Patient identifier | The patient identifier of the session, from `session_details.oid` | `patient.identifier` |
+| Patient name, gender, date of birth, phone | The demographics section of the note | `patient.name`, `patient.gender`, `patient.birth_date`, `patient.phone` |
+| Practitioner identifier and name | The signed-in user | `practitioner.identifier`, `practitioner.name` |
+
+Send `patient` when your system holds better demographics than the conversation did.
+
+## Receiving the bundle encrypted
+
+Put an RSA public key in `additional_data.public_key` when you [create the session](/api-sdk/scribe/nha-vtt/sessions/session-create). The key is a JWK, as a JSON object or a JSON string.
+
+| Property | Value |
+| --- | --- |
+| Key | RSA public key, 2048 bits or more |
+| Key wrap | `RSA-OAEP-256` |
+| Content encryption | `A256GCM` |
+| JWE header `cty` | `application/fhir+json` |
+| JWE header `kid` | The `kid` of your key, when it has one |
+
+The published sections are not encrypted this way. A key that cannot be used fails the publish with `400`. Vaarta never falls back to an unencrypted bundle.
+
+## How you know it worked
+
+Publish returns `200`, `agui_url` downloads your sections, and `warnings` is empty. In medical mode `fhir_url` is not null.
+
+## When it goes wrong
+
+| You see | Cause | Do this |
+| --- | --- | --- |
+| `fhir_url` null and `fhir_conversion_failed` in `warnings` | The note has no clinical content, or a section could not be read | Use `agui_url`. Correct the note and publish again |
+| `fhir_url` null and no warning | The deployment runs in general mode | Use `agui_url` |
+| `400` `bad_request`, `public_key must be an RSA public JWK` | The key sent at session creation is not usable | Create a new session with a valid key |
+| A download URL is refused | More than one hour has passed | Read the document for fresh URLs |
+
+## Next steps
+
+- [Documents](/api-sdk/scribe/nha-vtt/documents/overview) lists the calls around publish.
+- [Modes](/docs/scribe/nha-vtt/api/modes) explains general and medical mode.

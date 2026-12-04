@@ -1,0 +1,106 @@
+---
+title: "Record your first note"
+description: "Take one recording through Aarogya Vaarta with curl, from the discovery document to a finished transcript and note, in six calls."
+sidebarTitle: "First note"
+type: quickstart
+icon: "bolt"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+Send one audio file to Aarogya Vaarta and read back its transcript and a structured note. Six calls, each one a curl command you can paste.
+
+## Prerequisites
+
+- The host of your Vaarta deployment. The commands below use `vaarta.example.org`.
+- An access token. See [Authentication](/api-sdk/scribe/nha-vtt/auth/overview).
+- A recording of a short conversation, as WebM, WAV, OGG, MP4, M4A or MP3.
+
+```bash
+export VAARTA=https://vaarta.example.org
+export TOKEN=<access_token>
+```
+
+## The flow
+
+<Steps>
+  <Step title="Read what the deployment supports">
+    ```bash
+    curl "$VAARTA/voice/v1/.well-known/medscribealliance"
+    ```
+
+    Check that `capabilities.audio_formats` lists the type of your file, and note the codes in `languages.supported`. This call needs no token.
+  </Step>
+  <Step title="Choose a template">
+    ```bash
+    curl "$VAARTA/voice/v1/templates" -H "Authorization: Bearer $TOKEN"
+    ```
+
+    Copy the `id` of the template you want the note written in.
+  </Step>
+  <Step title="Create the session">
+    ```bash
+    curl -X POST "$VAARTA/voice/v1/sessions" \
+      -H "Authorization: Bearer $TOKEN" \
+      -H "Content-Type: application/json" \
+      -d '{"upload_type": "single", "templates": ["<template_id>"], "language_hint": ["en"]}'
+    ```
+
+    The response is `201`. Copy `session_id`. Finish the next two steps before `expires_at`, one hour ahead.
+  </Step>
+  <Step title="Upload the audio">
+    ```bash
+    curl -X POST "$VAARTA/voice/v1/sessions/<session_id>/audio/recording.webm" \
+      -H "Authorization: Bearer $TOKEN" \
+      -H "Content-Type: audio/webm" \
+      --data-binary @recording.webm
+    ```
+
+    The response is `200` with `"success": true`. The body is the raw file, not a form.
+  </Step>
+  <Step title="End the session">
+    ```bash
+    curl -X POST "$VAARTA/voice/v1/sessions/<session_id>/end" \
+      -H "Authorization: Bearer $TOKEN" \
+      -H "Content-Type: application/json" \
+      -d '{"audio_files_sent": 1}'
+    ```
+
+    The response is `202` with `status` `processing`. `audio_files_received` is at least 1.
+  </Step>
+  <Step title="Poll for the result">
+    ```bash
+    curl -i "$VAARTA/voice/v1/sessions/<session_id>" -H "Authorization: Bearer $TOKEN"
+    ```
+
+    Repeat every few seconds while the status line is `202`.
+  </Step>
+</Steps>
+
+## What you see when it works
+
+The status line is `200` and the body carries:
+
+- `status`: `completed`
+- `transcript`: the conversation as text
+- `templates`: one entry keyed by your template id, with `status` `success`, the note in `data`, and a `document_id`
+
+## When it goes wrong
+
+| You see | Cause | Do this |
+| --- | --- | --- |
+| `403` `missing_token` | No `Authorization` header | Send the bearer token |
+| `401` `token_expired` | The access token has expired | Refresh it and repeat the call |
+| `400` `bad_request` on step 3 | The template id is not in your list | Repeat step 2 and copy the id again |
+| `400` `invalid_audio_format` on step 4 | The file type is not supported | Convert the file to a listed format |
+| `400` `session_ended` on step 4 | The session was ended before the upload | Create a new session |
+
+Every code is on [Sessions errors](/api-sdk/scribe/nha-vtt/sessions/errors).
+
+## Next steps
+
+- [Sessions](/api-sdk/scribe/nha-vtt/sessions/overview) covers chunked upload, for recording live in your own application.
+- [Session lifecycle](/docs/scribe/nha-vtt/api/session-lifecycle) explains each state you passed through.

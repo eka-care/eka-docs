@@ -1,0 +1,113 @@
+---
+title: "Test cases"
+description: "The test cases for each Aarogya Vaarta API module. Run the cases for every module you built before you go live."
+type: testing
+icon: "list-check"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+Each module below states every case twice: in plain words, and as the exact conditions that pass and fail. Run the cases for the modules you built, against the deployment you will go live on.
+
+| Module | Test cases | Run them if |
+| --- | --- | --- |
+| Authentication | [Authentication test cases](#authentication) | Always |
+| Sessions | [Sessions test cases](#sessions) | You record or upload audio through the API |
+| Documents | [Documents test cases](#documents) | You publish notes or read FHIR bundles |
+| Templates | [Templates test cases](#templates) | You create your own templates |
+| Agent runs | [Agent runs test cases](#agent-runs) | You stream documents into your own screen |
+| EMR embed | [EMR embed test cases](/docs/scribe/nha-vtt/embed/test-cases) | You open Vaarta from your application |
+
+The organisation that runs your Vaarta deployment sets the steps for going live. Take the results of these cases to it.
+
+## Authentication
+
+Run every case that applies to your sign-in method. Each case is stated twice: what a user would see, and what the calls must return.
+
+| Id | In plain words | Calls | Passes when | Fails when |
+| --- | --- | --- | --- | --- |
+| `AUTH-01` | The sign-in screen offers only what the deployment supports | [Read the sign-in options](/api-sdk/scribe/nha-vtt/auth/mode-get) | `200`, and your screen shows sign-up only when `allow_signup` is true and one button per entry in `providers` | Your screen offers sign-up or a provider the response does not list |
+| `AUTH-02` | A user signs in with a password | [Sign in with a password](/api-sdk/scribe/nha-vtt/auth/password-login), then [Read the signed-in user](/api-sdk/scribe/nha-vtt/auth/session-whoami) | `200` with `access_token` and `refresh_token`, then `200` with the same `username` | The token is sent without the `Bearer` prefix, or is written to a log |
+| `AUTH-03` | A wrong password is refused with one message | Sign in with a password, wrong password | `401` with `invalid_credentials`, and your message does not say which field was wrong | Your application retries without the user, or names the wrong field |
+| `AUTH-04` | The application carries on after the access token expires | Any call with an expired access token, then [Refresh the access token](/api-sdk/scribe/nha-vtt/auth/session-refresh) | `401` `token_expired`, then `200` on refresh, then the first call succeeds with the new token | The user is asked to sign in again |
+| `AUTH-05` | The application stores the new refresh token every time | Refresh the access token twice in a row | Both return `200`, the second sent the `refresh_token` from the first response | The second returns `401` `invalid_refresh_token` because the old token was sent |
+| `AUTH-06` | Two requests that expire together cause one refresh | Two calls in parallel with an expired access token | Your application makes one refresh call and both calls then succeed | Two refresh calls are made and one returns `401` |
+| `AUTH-07` | A session that is over sends the user to sign-in | Refresh the access token with a signed-out token | `401` `invalid_refresh_token`, and your application shows sign-in | Your application retries the refresh in a loop |
+| `AUTH-08` | Signing out ends the session on the server | [Sign out](/api-sdk/scribe/nha-vtt/auth/session-logout), then Refresh the access token with the same token | `200`, then `401` `invalid_refresh_token`, and both tokens are gone from your storage | The refresh still returns `200`, or a token stays in storage |
+| `AUTH-09` | A desktop application signs in through the browser | [Start a device sign-in](/api-sdk/scribe/nha-vtt/auth/device-code), the user approves, [Collect the device tokens](/api-sdk/scribe/nha-vtt/auth/device-token) | Polls return `400` `authorization_pending`, then one `200` with both tokens | `device_code` appears in a URL or a log, or the user types a password into your application |
+| `AUTH-10` | The application polls no faster than it is told | Collect the device tokens, at the `interval` from the first response | No response carries `slow_down` | Any poll returns `slow_down` |
+| `AUTH-11` | A denied or expired device sign-in starts again cleanly | Collect the device tokens after the user denies, and after 10 minutes without approval | `400` with `access_denied` or `expired_token`, polling stops, and the user can start again | Polling continues after either code |
+| `AUTH-12` | A user signs in through the organisation's identity provider | The browser opens the provider's `login_url`, the user signs in at the provider | The browser lands on the `next` path, and Read the signed-in user returns `200` | The callback URL registered at the provider differs from the path Vaarta serves |
+| `AUTH-13` | Signing out of single sign-on does not sign the user straight back in | The browser opens the provider's logout path | The user sees the provider's signed-out page or the Vaarta sign-in page | The user is signed back in without typing anything |
+
+## Sessions
+
+Run every case against your deployment. Each case is stated twice: what a user would see, and what the calls must return.
+
+| Id | In plain words | Calls | Passes when | Fails when |
+| --- | --- | --- | --- | --- |
+| `SES-01` | The application learns what the deployment supports before recording | [Read what this deployment supports](/api-sdk/scribe/nha-vtt/sessions/discovery-get) | `200`, and the audio type you record in is in `capabilities.audio_formats` | Your code sends a format or language that the document does not list |
+| `SES-02` | A complete recording becomes a note | Create a session with `single`, Upload audio, End a session, Read a session | Read a session reaches `200` with `status` `completed` and one `templates` entry with `status` `success` | The session ends in `failed`, or never leaves `202` |
+| `SES-03` | A live recording uploaded in chunks becomes a note | Create a session with `chunked`, Upload audio three times, End a session, Read a session | End a session returns `audio_files_received` 3, and Read a session reaches `200` `completed` | A chunk is missing from `audio_files`, or the files are out of order |
+| `SES-04` | A template the user cannot use is refused | Create a session with an unknown template id | `400` with code `bad_request` | A session is created |
+| `SES-05` | Audio sent after the recording is closed is refused | End a session, then Upload audio | `400` with code `session_ended` | The upload returns `200` |
+| `SES-06` | The application recovers from an expired token | Any call with an expired access token | `401` with `token_expired`, then the same call succeeds after a refresh | The user is asked to sign in again, or the call is not repeated |
+| `SES-07` | The application waits for results | Read a session while processing | Your code polls again on `202` and stops on `200` or `410`, and reads what is ready on `206` | Your code treats `202` as an error, or polls after `200` |
+| `SES-08` | The patient is attached after recording starts | Update a session with `session_details.oid`, then Read a session | `200` on the update, and Read a session returns the new `session_details` | The update is sent after the session ended with `session_mode` or `model` in it |
+| `SES-09` | A finished session is announced to your server | [Register a webhook](/api-sdk/scribe/nha-vtt/sessions/webhook-register) for `session.completed` with a `secret`, then record a note | One signed `POST` with that `session_id`, the signature checks out, and Read a session returns `200` `completed` | Your server trusts a delivery without checking `X-MSA-Signature` |
+| `SES-10` | A repeated delivery is handled once | Deliver the same `session_id` and `event` twice | Your application acts on the first and ignores the second | The note is saved or shown twice |
+| `SES-11` | A webhook address that is not HTTPS is refused | Register a webhook with an `http://` address | `400` with code `BAD_REQUEST` | The webhook is registered |
+
+## Documents
+
+Run every case against your deployment. Each case is stated twice: what a user would see, and what the calls must return.
+
+| Id | In plain words | Calls | Passes when | Fails when |
+| --- | --- | --- | --- | --- |
+| `DOC-01` | The application lists the documents of a finished session | [Read a session in full](/api-sdk/scribe/nha-vtt/documents/session-get) | `200`, and `data.documents` holds a transcript and one entry per template | Your code reads `202` as final, or expects a `status` field beside `data` |
+| `DOC-02` | An approved note is published | [Publish a document](/api-sdk/scribe/nha-vtt/documents/document-publish) | `200`, and `agui_url` downloads the sections you sent | The body is sent with no `sections` |
+| `DOC-03` | In medical mode, the note arrives as FHIR | Publish a document, then download `fhir_url` | `fhir_url` is not null and returns a bundle of type `collection` | Your code uses `fhir_url` without checking it for null |
+| `DOC-04` | A note that cannot become FHIR is still published | Publish a note with no clinical content, in medical mode | `200`, `fhir_url` null, and `warnings` carries `fhir_conversion_failed` | Your code treats the publish as failed |
+| `DOC-05` | The encrypted bundle opens with your key | Create a session with `additional_data.public_key`, then publish | `fhir_encrypted` is true and your private key decrypts the JWE | The key is under 2048 bits, or carries the private part |
+| `DOC-06` | The note can be collected after an hour | [Read a document](/api-sdk/scribe/nha-vtt/documents/document-get) after publishing | `200` with new `agui_url` and `fhir_url`, and `published_at` set | Your code stores a download URL and reuses it later |
+| `DOC-07` | A note is not published into the wrong session | Publish with a `document_id` from another session | `404` with code `resource_not_found` | The publish returns `200` |
+| `DOC-08` | Earlier material is attached to a session | [Add to the context](/api-sdk/scribe/nha-vtt/documents/context-add), sent twice with the same entry | `200`, and the entry appears once in `data.context` | The entry is duplicated |
+| `DOC-09` | Attached material is removed | [Remove from the context](/api-sdk/scribe/nha-vtt/documents/context-remove) | `200`, and the entry is gone from `data.context` | The `DELETE` is sent without a body |
+| `DOC-10` | A discarded note stays discarded | [Delete a document](/api-sdk/scribe/nha-vtt/documents/document-delete), then Read a document | `200` on the delete, then `404` on the read | The document is still offered to the user |
+
+## Templates
+
+Run every case against your deployment. Each case is stated twice: what a user would see, and what the calls must return.
+
+| Id | In plain words | Calls | Passes when | Fails when |
+| --- | --- | --- | --- | --- |
+| `TPL-01` | The user sees the templates they can choose | [List templates with their instructions](/api-sdk/scribe/nha-vtt/templates/template-list) | `200`, with the templates of the business before the defaults | Your code offers a template that is not in the list |
+| `TPL-02` | The business adds a template of its own | [Create a template](/api-sdk/scribe/nha-vtt/templates/template-create), then List templates | `201` with `template_id`, and the template is listed with `default` false | `section_ids` is left out of the body |
+| `TPL-03` | A new template produces a document | Create a template, then run a session with its id | The session returns a document for that `template_id` | The session is created with the title in place of the id |
+| `TPL-04` | A template is drafted from an example | [Draft a template from an example](/api-sdk/scribe/nha-vtt/templates/draft-create), then Create a template | `200` with `template_instructions`, then `201` when it is sent as `desc` | Your code expects the draft to be saved |
+| `TPL-05` | Drafting with nothing to read is refused | Draft a template with an empty body | `400` with code `BAD_REQUEST` | A draft is returned |
+| `TPL-06` | A default template is protected | [Change a template](/api-sdk/scribe/nha-vtt/templates/template-update) on a template with `default` true | `400` with message `Template not editable` | Your code offers an edit control on a default template |
+| `TPL-07` | A section the business cannot use is refused | Create a template with an unknown id in `section_ids` | `400`, and `message` names the id | The template is created |
+| `TPL-08` | A reusable section is created and used | [Create a section](/api-sdk/scribe/nha-vtt/templates/section-create), then Create a template with its id | `201` on both, and List templates returns the id in `section_ids` | `format` is sent as anything other than `P` or `B` |
+| `TPL-09` | A deleted template is no longer offered | [Delete a template](/api-sdk/scribe/nha-vtt/templates/template-delete), then List templates | `200`, and the template is gone from the list | Your code reads the second delete, which returns `400`, as a fault |
+| `TPL-10` | The application reads the reason for a refusal | Any refused template call | Your code shows or logs `error.message` | Your code branches on `error.code`, which is always `BAD_REQUEST` |
+
+## Agent runs
+
+Run every case against your deployment. Each case is stated twice: what a user would see, and what the stream must carry.
+
+| Id | In plain words | Calls | Passes when | Fails when |
+| --- | --- | --- | --- | --- |
+| `AGT-01` | The note fills in section by section | [Start a run](/api-sdk/scribe/nha-vtt/agent/runs-start) with `tools` `[]` | The stream ends with `RUN_FINISHED`, and your state holds a `document_id` and at least one section | Your screen shows nothing until the stream ends |
+| `AGT-02` | The screen matches the saved note | Start a run | The sections you built from deltas equal the last `STATE_SNAPSHOT` | A delta was skipped or applied out of order |
+| `AGT-03` | A note opened again appears at once | Start a run with the `document_id` of a finished document | The stream is `RUN_STARTED`, `STATE_SNAPSHOT`, `RUN_FINISHED`, and no new document is created | A second document appears in the session |
+| `AGT-04` | A dropped connection does not lose the note | Start a run, close the connection, start again with `document_id` | The second stream ends with `RUN_FINISHED` for the same `document_id` | Your client starts again without `document_id` |
+| `AGT-05` | The user answers a question and the note continues | Start a run with one tool, then [Resume a paused run](/api-sdk/scribe/nha-vtt/agent/runs-resume) | The resumed stream opens with `TOOL_CALL_RESULT` and ends with `RUN_FINISHED` | Your client treats the paused stream as a failure |
+| `AGT-06` | A question left too long is asked again | Resume a run more than 30 minutes after it paused | `RUN_ERROR` with code `paused_run_expired`, and your client starts a new run | Your client retries the resume |
+| `AGT-07` | A failure inside the stream reaches the user | Any stream that carries `RUN_ERROR` | Your client stops reading and offers to try again | Your client waits for `RUN_FINISHED` |
+| `AGT-08` | A refusal before the stream opens is handled | Start a run with a session that has no transcript | `404` with a JSON `detail`, and your client does not parse the body as events | Your client reads the error body as a stream |
+| `AGT-09` | The user changes the note by asking | [Edit a document by chat](/api-sdk/scribe/nha-vtt/agent/documents-chat) with a change request | A `STATE_DELTA` replaces `/document_markdown`, and your screen shows the last `STATE_SNAPSHOT` | The changed markdown is not saved by your application afterwards |
+| `AGT-10` | A question about the note changes nothing | Edit a document by chat with a question | `TEXT_MESSAGE_CHUNK` events carry the answer, and `document_markdown` is unchanged | Your client replaces the note with the answer |

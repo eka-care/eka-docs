@@ -1,0 +1,70 @@
+---
+title: "Session lifecycle"
+description: "The states an Aarogya Vaarta session passes through, what moves it from one to the next, and the HTTP status that reports each."
+type: guide
+icon: "arrows-spin"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+An Aarogya Vaarta session moves in one direction: open, processing, finished. Your application moves it forward twice, by creating it and by ending it. Vaarta does the rest.
+
+## The states
+
+<div style={{ maxWidth: "224px", margin: "0 auto" }}>
+
+```mermaid
+stateDiagram-v2
+    [*] --> created: Create a session
+    created --> initialized
+    initialized --> processing: End a session
+    processing --> completed
+    processing --> partial
+    processing --> failed
+    partial --> completed
+    completed --> [*]
+    failed --> [*]
+```
+
+</div>
+
+| `status` | What it means | Read a session returns | What to do |
+| --- | --- | --- | --- |
+| `created` | The session has just been opened. Only Create a session reports it | Not reported | Upload audio |
+| `initialized` | The session is open and has not been ended | `202` | Upload the audio, then end the session |
+| `processing` | Vaarta is transcribing and writing documents | `202` | Poll again |
+| `completed` | The transcript and every document are ready | `200` | Read `transcript` and `templates` |
+| `partial` | Some documents are ready and others are not | `206` | Use what is ready, and poll for the rest |
+| `failed` | Processing stopped | `200` | Read the `errors` of each entry in `templates` |
+| `expired` | Reserved for a session that passed `expires_at` without being ended | `410` | Create a new session |
+
+A `200` does not mean success on its own. Read `status` in the body: it is `completed` or `failed`.
+
+## What your application controls
+
+Two calls change the state. [Create a session](/api-sdk/scribe/nha-vtt/sessions/session-create) opens it and sets `expires_at`, one hour ahead. End it before then. [End a session](/api-sdk/scribe/nha-vtt/sessions/session-end) closes it and starts processing.
+
+Between the two, the session accepts audio and changes to its details. After you end it:
+
+- [Upload audio](/api-sdk/scribe/nha-vtt/sessions/audio-upload) returns `400` with `session_ended`.
+- [Update a session](/api-sdk/scribe/nha-vtt/sessions/session-update) refuses `session_mode` and `model` with `409`. The other fields still change.
+
+## One document per template
+
+Each template you name produces one document. Read a session returns them in `templates`, one entry per document. Each entry is an object with a single key, the template id.
+
+A document has its own `status`, so one can succeed while another fails. That is the `partial` state. Hold the `document_id` of each entry: you publish a document by that id.
+
+A finished session keeps its transcript, so an [agent run](/api-sdk/scribe/nha-vtt/agent/overview) can write more documents from it.
+
+## How you know it worked
+
+Read a session returns `200`, `status` is `completed`, and every entry in `templates` carries `status` `success` and a `document_id`.
+
+## Next steps
+
+- [Record your first note](/docs/scribe/nha-vtt/api/first-note) takes one session through every state.
+- [Sessions errors](/api-sdk/scribe/nha-vtt/sessions/errors) lists the code behind each refusal above.

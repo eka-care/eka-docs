@@ -1,0 +1,85 @@
+---
+title: "Templates"
+sidebarTitle: "Overview"
+description: "List, create, change and delete the templates and sections that decide the shape of each document Aarogya Vaarta writes."
+type: overview
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+A template tells Aarogya Vaarta what document to write from a conversation. A deployment comes with default templates. These calls let a business add its own, from instructions it writes or from an example document.
+
+- Nine calls, all under `/voice/api/v1/template`.
+- A template is a title and a set of instructions. It can also include reusable sections.
+- Default templates and sections are shared by every business and cannot be changed.
+- Every refusal returns `400` with code `BAD_REQUEST`. The reason is in `message`.
+- A template id goes in `templates` when you [create a session](/api-sdk/scribe/nha-vtt/sessions/session-create).
+
+## Prerequisites
+
+- An access token for a user of the business. See [Authentication](/api-sdk/scribe/nha-vtt/auth/overview).
+- For drafting, an example of the document you want, as text or as a file.
+
+## Base URL
+
+| Environment | Base URL |
+| --- | --- |
+| Your deployment | `https://<vaarta_host>`, the host your administrator gives you |
+| Local | `http://localhost:8000` |
+
+## How a template is created
+
+```mermaid
+sequenceDiagram
+    participant App as Your application
+    participant V as Vaarta
+    App->>V: POST /voice/api/v1/template/ai-create-template
+    V-->>App: 200 title, desc, template_instructions
+    Note over App: The user edits the draft
+    App->>V: POST /voice/api/v1/template
+    V-->>App: 201 template_id
+    App->>V: POST /voice/v1/sessions with templates: [template_id]
+```
+
+Drafting is optional. You can write the instructions yourself and go straight to Create a template. How instructions and sections fit together is on [Templates and sections](/docs/scribe/nha-vtt/api/templates-and-sections).
+
+## What to build
+
+| Call | Build it | Why |
+| --- | --- | --- |
+| [List templates with their instructions](/api-sdk/scribe/nha-vtt/templates/template-list) | Mandatory | Shows the user what they can choose |
+| [Create a template](/api-sdk/scribe/nha-vtt/templates/template-create) | Optional | The default templates do not fit the business |
+| [Draft a template from an example](/api-sdk/scribe/nha-vtt/templates/draft-create) | Optional | The user has a sample document and no instructions |
+| [Change a template](/api-sdk/scribe/nha-vtt/templates/template-update) | Optional | The user refines a template of the business |
+| [Delete a template](/api-sdk/scribe/nha-vtt/templates/template-delete) | Optional | A template is no longer wanted |
+| [List sections](/api-sdk/scribe/nha-vtt/templates/section-list), [Create](/api-sdk/scribe/nha-vtt/templates/section-create), [Change](/api-sdk/scribe/nha-vtt/templates/section-update), [Delete](/api-sdk/scribe/nha-vtt/templates/section-delete) | Optional | The business reuses the same sections across templates |
+
+## Two template lists
+
+Vaarta serves two lists of templates. Use the one that fits the screen you are building.
+
+| | [List the templates you can ask for](/api-sdk/scribe/nha-vtt/sessions/templates-list) | [List templates with their instructions](/api-sdk/scribe/nha-vtt/templates/template-list) |
+| --- | --- | --- |
+| Path | `/voice/v1/templates` | `/voice/api/v1/template` |
+| Each entry holds | `id`, `name`, `description` | `id`, `title`, `desc`, `section_ids`, `default`, `is_favorite` |
+| Use it for | Choosing a template before recording | Managing templates |
+
+## When it goes wrong
+
+Every error code these calls return is on [Templates errors](/api-sdk/scribe/nha-vtt/templates/errors). Three behaviours to code for from the start:
+
+- A template or section that does not exist returns `400`, not `404`. Read `message`.
+- Changing or deleting a default returns `400` with `Template not editable` or `Default Section not editable`.
+- Drafting can take several seconds. Show progress, and let the user retry on `500`.
+
+## Certification
+
+The checks your integration must pass are on [Templates test cases](/docs/scribe/nha-vtt/api/test-cases).
+
+## Next steps
+
+- [Templates and sections](/docs/scribe/nha-vtt/api/templates-and-sections) explains how to write instructions that produce the note you want.
+- [Sessions](/api-sdk/scribe/nha-vtt/sessions/overview) uses the template id when a recording starts.

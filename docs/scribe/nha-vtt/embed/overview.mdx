@@ -1,0 +1,139 @@
+---
+title: "EMR embed"
+sidebarTitle: "Overview"
+description: "Open Aarogya Vaarta from a button in your EMR, pass the patient and appointment, and receive the published note back."
+type: guide
+icon: "window-maximize"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+The embed lets a doctor start an Aarogya Vaarta session from your EMR and sends the published note back to it. It is built for EMR and HMIS vendors who want a scribe button on their consultation screen. Your page loads one script and calls one function. There is no package to install and no iframe.
+
+## In short
+
+- Your page opens Vaarta in its own window and talks to it by `postMessage`.
+- You pass the patient, the template, the language and your own references. The doctor types none of it.
+- The doctor [signs in to Vaarta](/docs/scribe/nha-vtt/api/authentication) in that window. Your EMR never handles a Vaarta token.
+- On publish you receive links to the note, by callback function or at a URL you name.
+- An EMR that cannot keep a page open uses the redirect handoff instead of the script.
+
+## Prerequisites
+
+- Your EMR page is served over `http` or `https`. A page opened as a file cannot receive messages.
+- The host of your Vaarta deployment.
+- Pop-ups allowed for your EMR's domain.
+- A user account in Vaarta for each doctor.
+- For the redirect handoff, your callback origin added to the deployment's allowed list by its administrator.
+
+## How the doctor uses it
+
+<Steps>
+  <Step title="Start from the EMR">
+    The doctor opens the appointment and clicks your **Start Vaarta session** button. Your page passes the patient, title, template, language and your own references.
+  </Step>
+  <Step title="Sign in if needed">
+    Vaarta opens in its own window. A doctor who is not signed in signs in first. The session is then created with everything your EMR sent, with no second click.
+  </Step>
+  <Step title="Record and review">
+    The doctor records the consultation, then reviews and edits the structured note. Your page receives live status as the session moves on.
+  </Step>
+  <Step title="Publish">
+    The doctor clicks **Publish**. Your EMR receives links to the note and files it against the encounter.
+  </Step>
+</Steps>
+
+## The journey
+
+```mermaid
+sequenceDiagram
+    actor D as Doctor
+    participant E as Your EMR page
+    participant V as Vaarta window
+    D->>E: Clicks Start session
+    E->>V: Opens the window, sends patient and appointment
+    opt not signed in
+        D->>V: Signs in
+    end
+    V-->>E: onAck, session_id
+    D->>V: Records the consultation
+    V-->>E: onStatus: recording, paused, processing, output
+    D->>V: Reviews and edits the note
+    D->>V: Clicks Publish
+    alt callback_url was sent
+        V->>E: Window goes to callback_url with doc_url
+    else no callback_url
+        V-->>E: onPublish, documents
+    end
+    E->>E: Your server fetches each link and files the note
+```
+
+## Load the script
+
+Load `/scribe-embed.js` from your Vaarta host before the button can be clicked. It adds one global, `window.EkaScribe`. Call `EkaScribe.createSession` directly in the click handler, with nothing awaited before it.
+
+```html
+<script src="https://vaarta.example.org/scribe-embed.js"></script>
+```
+
+[Add Vaarta to a React EMR](/docs/scribe/nha-vtt/embed/react) builds the full button step by step.
+
+## Two ways to hand off
+
+| | Script | Redirect |
+| --- | --- | --- |
+| How it starts | Your page calls `createSession` from a click | Your page sends the browser to `/embed` with query parameters |
+| Your page must stay open | Yes, to receive events | No |
+| Live status | `onStatus` | None |
+| Session id | `onAck` | Not returned |
+| The note comes back by | `onPublish`, or `callback_url` | `callback_url` only |
+| Callback origin must be on the allowed list | No | Yes |
+
+Use the script when you can. The redirect parameters are on [Embed fields, events and errors](/docs/scribe/nha-vtt/embed/events#redirect-handoff).
+
+## One consultation at a time
+
+Vaarta refuses a new session while another is recording, paused or processing. It also refuses while an earlier note from your EMR is waiting to be published. The running session is never interrupted. Your `onError` receives `session_in_progress` or `session_awaiting_publish`, with a sentence to show the doctor.
+
+## What comes back on publish
+
+Each published document carries up to two links.
+
+| Link | What it opens | Present when |
+| --- | --- | --- |
+| `fhir_url` | The note as a FHIR bundle | The deployment runs in medical mode |
+| `presigned_url` | The note as sections, in JSON | You sent no `public_key` |
+
+Both links expire. Fetch them from your server at once and store the content, never the link.
+
+Send an RSA public key in `additional_data.public_key` to receive the FHIR bundle encrypted to that key. `presigned_url` is then `null`, and only your private key opens the note.
+
+## When it goes wrong
+
+Every failure reaches `onError` with a `code` and a `message` that is safe to show. The full list is on [Embed fields, events and errors](/docs/scribe/nha-vtt/embed/events#error-codes).
+
+If the Vaarta window never answers, usually because the doctor never finished signing in, the script gives up after 10 minutes with `connect_timeout`.
+
+If your page closes before publish and you sent no `callback_url`, the note cannot be sent back. The doctor is told, and the note stays in Vaarta.
+
+## Try it
+
+Every deployment serves a sample EMR at `/emr-demo.html` and a sample receiving page at `/emr-callback.html`. Start a session from the first and publish it to see the second receive the note.
+
+## Certification
+
+The checks your integration must pass are on [EMR embed test cases](/docs/scribe/nha-vtt/embed/test-cases).
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Add Vaarta to a React EMR" icon="react" href="/docs/scribe/nha-vtt/embed/react">
+    From the script tag to a working button.
+  </Card>
+  <Card title="Embed fields, events and errors" icon="list" href="/docs/scribe/nha-vtt/embed/events">
+    Every field you can send and every event you receive.
+  </Card>
+</CardGroup>

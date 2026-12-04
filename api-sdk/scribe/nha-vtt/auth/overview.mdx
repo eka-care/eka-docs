@@ -1,0 +1,109 @@
+---
+title: "Authentication"
+sidebarTitle: "Overview"
+description: "Sign a user in to Aarogya Vaarta with a password, a device approval or single sign-on, then keep the session alive with a refresh token."
+type: overview
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+Every Aarogya Vaarta call acts as a signed-in user. Sign-in returns an access token, which you send as a bearer token, and a refresh token, which renews it.
+
+## In short
+
+- Three ways to sign in: a password, a device approval in the browser, or single sign-on.
+- All three end in the same session: an access token and a refresh token.
+- A backend on a deployment with NHPR can instead send an access token from NHPR's client credentials grant.
+- The access token lasts 15 minutes by default. The refresh token lasts 30 days.
+- A refresh token works once. Each refresh returns a new one.
+- A browser holds the session in cookies. Every other client sends `Authorization: Bearer <access_token>`.
+
+## Prerequisites
+
+- The host of your Vaarta deployment.
+- A user account on it, or a single sign-on provider configured by its administrator.
+- For single sign-on, the callback URL registered at the provider.
+
+## Base URL
+
+| Environment | Base URL |
+| --- | --- |
+| Your deployment | `https://<vaarta_host>`, the host your administrator gives you |
+| Local | `http://localhost:8000` |
+
+## Choose a method
+
+| Your application | Use | Calls you build |
+| --- | --- | --- |
+| A server, or a script acting as one user | Password | [Sign in with a password](/api-sdk/scribe/nha-vtt/auth/password-login) |
+| A desktop or native application | Device sign-in | [Start a device sign-in](/api-sdk/scribe/nha-vtt/auth/device-code), [Collect the device tokens](/api-sdk/scribe/nha-vtt/auth/device-token) |
+| A backend with no user present, on a deployment with NHPR | NHPR client credentials | [Client credentials](#client-credentials) |
+| A browser application for an organisation with its own identity provider | Single sign-on | A link to the provider's login path |
+
+[Authentication](/docs/scribe/nha-vtt/api/authentication) explains the reasons behind each choice.
+
+## Client credentials
+
+On a deployment whose NHPR provider accepts client tokens, a backend authenticates without any user present.
+
+1. Get a client id and secret from the NHPR administrator. The client has the `api` scope.
+2. Request a token from NHPR: `POST {issuer}/o/token/` with `grant_type=client_credentials` and the client id and secret as HTTP basic auth. The response has `access_token` and `expires_in` (600 seconds). There is no refresh token.
+3. Send `Authorization: Bearer <access_token>` on every Vaarta call.
+4. Request a new token when `expires_in` runs out, or when a call returns `403` with `invalid_token`. A `503` with `auth_unavailable` means Vaarta could not check the token with NHPR; retry later with the same token.
+
+Do not call [Start a device sign-in](/api-sdk/scribe/nha-vtt/auth/device-code) from a backend. It always ends at a browser login.
+
+## How a device sign-in runs
+
+```mermaid
+sequenceDiagram
+    participant App as Your application
+    participant B as Browser
+    participant V as Vaarta
+    App->>V: POST /connect-auth/v1/device/code
+    V-->>App: device_code, user_code, verification_uri_complete
+    App->>B: open verification_uri_complete
+    B->>V: the user signs in and approves
+    loop every 5 seconds
+        App->>V: POST /connect-auth/v1/device/token
+        V-->>App: 400 authorization_pending
+    end
+    V-->>App: 200 access_token, refresh_token
+```
+
+## What to build
+
+| Call | Build it | Why |
+| --- | --- | --- |
+| [Read the sign-in options](/api-sdk/scribe/nha-vtt/auth/mode-get) | Mandatory for a sign-in screen | Sign-up and providers differ by deployment |
+| One sign-in method from the table above | Mandatory | Nothing else works without a session |
+| [Refresh the access token](/api-sdk/scribe/nha-vtt/auth/session-refresh) | Mandatory for a bearer client | The access token expires in 15 minutes |
+| [Sign out](/api-sdk/scribe/nha-vtt/auth/session-logout) | Mandatory | Ends the refresh token on the server |
+| [Read the signed-in user](/api-sdk/scribe/nha-vtt/auth/session-whoami) | Optional | Confirms a token and returns the ids of the user |
+| [Create a user](/api-sdk/scribe/nha-vtt/auth/password-signup) | Optional | Only where the deployment allows sign-up |
+| [Approve or deny a device sign-in](/api-sdk/scribe/nha-vtt/auth/device-approve) | Optional | The Vaarta approval page already makes this call |
+
+## How you know it worked
+
+[Read the signed-in user](/api-sdk/scribe/nha-vtt/auth/session-whoami) returns `200` and the `username` you signed in as.
+
+## When it goes wrong
+
+Every error code these calls return is on [Authentication errors](/api-sdk/scribe/nha-vtt/auth/errors). Four behaviours to code for from the start:
+
+- `401` with `token_expired` on any call means refresh the access token, then repeat the call.
+- `401` with `invalid_refresh_token` means the session is over. Sign the user in again.
+- `403` with `missing_token` or `invalid_token` means the request carried no usable token.
+- `400` from Collect the device tokens is the normal answer while the user decides. Read `error.code`.
+
+## Certification
+
+The checks your integration must pass are on [Authentication test cases](/docs/scribe/nha-vtt/api/test-cases).
+
+## Next steps
+
+- [Authentication](/docs/scribe/nha-vtt/api/authentication) covers token lifetimes and cookies against bearer tokens.
+- [Record your first note](/docs/scribe/nha-vtt/api/first-note) uses the access token to run a session.

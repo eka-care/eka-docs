@@ -1,0 +1,33 @@
+---
+title: "Aarogya Vaarta API reference"
+sidebarTitle: "Overview"
+icon: "building-columns"
+description: "Every Aarogya Vaarta API module, what it is for and how many calls it holds, in the order an integration needs them."
+type: overview
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+Aarogya Vaarta is self-hostable, so every call goes to your own Vaarta host, not to `api.eka.care`. Base URL: `https://<vaarta_host>`, the host your administrator gives you. Every call except discovery and most Authentication calls needs `Authorization: Bearer <access_token>` ([get a token](/api-sdk/scribe/nha-vtt/auth/overview)).
+
+```
+1. Sign in          POST /connect-auth/v1/login                     → access_token, refresh_token
+2. Create Session   POST /voice/v1/sessions                         → session_id, upload_url
+3. Upload audio     POST /voice/v1/sessions/{id}/audio/{file_name}  (one call per chunk)
+4. End Session      POST /voice/v1/sessions/{id}/end                → 202, processing starts
+5. Read Session     GET  /voice/v1/sessions/{id}                    (poll while 202)
+6. Publish          POST /voice/api/v1/sessions/{id}/documents/{document_id}/publish
+```
+
+Each call page shows the endpoint, the request and the response. There is no "try it" panel, because every deployment has its own host. Send requests from your own machine, as [Record your first note](/docs/scribe/nha-vtt/api/first-note) does with curl.
+
+Choose a module. Each one lists its calls in the order you make them.
+
+| Module | What it is for | Calls |
+| --- | --- | --- |
+| [Authentication](/api-sdk/scribe/nha-vtt/auth/overview) | Sign a user in to Vaarta, keep the session alive and sign the user out. | 15 |
+| [Sessions](/api-sdk/scribe/nha-vtt/sessions/overview) | Record a conversation, upload its audio, read back the transcript and the structured note, and register webhooks. | 12 |
+| [Documents](/api-sdk/scribe/nha-vtt/documents/overview) | Read the documents of a session, publish the approved note, and collect it as JSON or as a FHIR bundle. | 7 |
+| [Templates](/api-sdk/scribe/nha-vtt/templates/overview) | Create and manage the templates that decide the shape of each document Vaarta writes. | 9 |
+| [Agent runs](/api-sdk/scribe/nha-vtt/agent/overview) | Stream a document as it is written from a session's transcript, and edit a document by chat. | 3 |
+
+Building from an EMR? The [EMR embed](/docs/scribe/nha-vtt/embed/overview) opens Vaarta from a button in your EMR and sends the published note back, with one script and one function call.

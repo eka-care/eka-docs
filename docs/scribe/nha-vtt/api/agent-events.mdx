@@ -1,0 +1,134 @@
+---
+title: "Agent events"
+description: "The AG-UI events an Aarogya Vaarta agent run streams, the order they arrive in, how to build the document from them, and the error codes."
+type: guide
+icon: "tower-broadcast"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+An Aarogya Vaarta agent run answers with a stream of events. Your client keeps one state object, replaces it on a snapshot, and patches it on a delta. When the run finishes, that object is the document.
+
+## In short
+
+- Each event is one `data:` line of JSON, followed by a blank line. Read `type` first.
+- `STATE_SNAPSHOT` replaces your state. `STATE_DELTA` patches it with JSON Patch operations.
+- `RUN_FINISHED` means the document is complete and saved. `RUN_ERROR` means it is not.
+- A stream that ends after a call to one of your tools, with no `RUN_FINISHED`, is paused.
+
+## On the wire
+
+The response has content type `text/event-stream`. Every event looks like this:
+
+```text
+data: {"type":"RUN_STARTED","threadId":"ses_abc123def456","runId":"run-7f3a"}
+
+data: {"type":"STATE_DELTA","delta":[{"op":"add","path":"/sections/0","value":{"key":"chief_complaint","display_name":"Chief complaint","kind":"NARRATIVE","payload":{"markdown":"Fever for three days"},"order":0,"status":{"state":"ready","error":null},"edited_by_user":false}}]}
+
+data: {"type":"RUN_FINISHED","threadId":"ses_abc123def456","runId":"run-7f3a"}
+```
+
+## The events
+
+| `type` | Fields | What to do |
+| --- | --- | --- |
+| `RUN_STARTED` | `threadId`, `runId` | Show that writing has begun |
+| `STATE_SNAPSHOT` | `snapshot` | Replace your state with `snapshot` |
+| `STATE_DELTA` | `delta`, a list of JSON Patch operations | Apply each operation to your state, in order |
+| `TOOL_CALL_START` | `toolCallId`, `toolCallName` | If the name is one of your tools, remember the id |
+| `TOOL_CALL_ARGS` | `toolCallId`, `delta` | Sent in a chat turn only. Ignore it |
+| `TOOL_CALL_END` | `toolCallId` | Nothing, unless the call was to one of your tools |
+| `TOOL_CALL_RESULT` | `toolCallId`, `content`, `role` | First event of a resumed run. It echoes what you sent |
+| `TEXT_MESSAGE_CHUNK` | `messageId`, `delta` | Append `delta` to the message with that id |
+| `RUN_FINISHED` | `threadId`, `runId` | Stop reading. The state is final |
+| `RUN_ERROR` | `message`, `code` | Stop reading. Branch on `code` |
+
+A document run does not send `TOOL_CALL_ARGS`. The section the tool wrote arrives in the `STATE_DELTA` that follows.
+
+## The order
+
+| Stream | Order of events |
+| --- | --- |
+| A run that completes | `RUN_STARTED`, `STATE_SNAPSHOT`, then per section `TOOL_CALL_START`, `TOOL_CALL_END`, `STATE_DELTA`, then `STATE_SNAPSHOT`, `RUN_FINISHED` |
+| A run that pauses | The same up to `TOOL_CALL_START` and `TOOL_CALL_END` for your tool, then the stream ends |
+| A resumed run | `TOOL_CALL_RESULT`, `RUN_STARTED`, `STATE_SNAPSHOT`, then as a run that completes |
+| A finished document streamed again | `RUN_STARTED`, `STATE_SNAPSHOT`, `RUN_FINISHED` |
+| A chat turn | `RUN_STARTED`, `STATE_SNAPSHOT`, then `TEXT_MESSAGE_CHUNK` and `STATE_DELTA` events, then `STATE_SNAPSHOT`, `RUN_FINISHED` |
+
+If the model call fails part way, Vaarta tries the run once more on the same stream. You then receive a second `STATE_SNAPSHOT` with no sections. Replace your state with it, as with any snapshot.
+
+## The state of a document run
+
+| Field | What it holds |
+| --- | --- |
+| `template_id` | The template the document is written for |
+| `txn_id` | The session id |
+| `document_id` | The document being written. Keep it: you publish and stream again by this id |
+| `transcript` | The transcript the document is written from |
+| `sections` | The sections written so far, in order |
+
+Each entry in `sections` is one block of the note.
+
+| Field | What it holds |
+| --- | --- |
+| `key` | A stable name for the section, lower case with underscores |
+| `display_name` | The heading to show |
+| `kind` | How to draw it. See the table below |
+| `payload` | The content, in the shape the kind sets |
+| `order` | The position of the section, from 0 |
+| `status.state` | `ready` once the section is written |
+
+| `kind` | `payload` |
+| --- | --- |
+| `NARRATIVE` | `markdown`: free text |
+| `LIST` | `items`: a list of markdown strings |
+| `KEY_VALUE` | `items`: a list of `key` and `value` pairs |
+| `TABLE` | `headers`: a list of `key`, `label` and `type`. `rows`: a list of objects keyed by header `key` |
+
+A deployment in medical mode also sends table-shaped clinical kinds: `MEDICATION_TABLE`, `PROCEDURES`, `LAB_RESULTS`, `LAB_INVESTIGATIONS`, `VITAL_TABLE`, `PATIENT_MEDICAL_HISTORY`, `DIAGNOSIS`, `EXAMINATION_FINDINGS`, `SYMPTOMS` and `FAMILY_HISTORY`. Draw each as a `TABLE`.
+
+The state of a chat turn has one field, `document_markdown`.
+
+## Pausing for the user
+
+A run pauses only when you sent `tools` and the agent calls one of them.
+
+<Steps>
+  <Step title="Receive the tool call">
+    You receive `TOOL_CALL_START` with your tool's name, then `TOOL_CALL_END`, and the stream ends.
+  </Step>
+  <Step title="Ask the user">
+    Show the user what the tool asks for.
+  </Step>
+  <Step title="Resume the run">
+    Send the answer with [Resume a paused run](/api-sdk/scribe/nha-vtt/agent/runs-resume), using the same session id, run id and `toolCallId`.
+  </Step>
+</Steps>
+
+<Warning>
+A pause is kept for 30 minutes. It is also lost when the service restarts. In both cases the resume returns `paused_run_expired`, and you start a new run.
+</Warning>
+
+## Error codes
+
+A `RUN_ERROR` event arrives on an open stream, under HTTP `200`.
+
+| `code` | Cause | Do this |
+| --- | --- | --- |
+| `agent_stream_error` | The model call failed twice | Start the run again with `document_id` |
+| `runner_exception` | The run stopped on an internal fault | Start the run again with `document_id` |
+| `endpoint_exception` | The stream stopped on an internal fault | Start the run again with `document_id` |
+| `paused_run_expired` | The pause is older than 30 minutes, or was lost | Start a new run |
+| `tool_call_id_mismatch` | `tool_call_id` is not the call the run paused on | Resume with the `toolCallId` of the last `TOOL_CALL_START` |
+
+## How you know it worked
+
+The stream ends with `RUN_FINISHED`. Your state holds a `document_id` and at least one section, each with `status.state` `ready`.
+
+## Next steps
+
+- [Start a run](/api-sdk/scribe/nha-vtt/agent/runs-start) opens a stream to try this against.
+- [Agent runs](/api-sdk/scribe/nha-vtt/agent/overview) shows where a run sits among the other calls.

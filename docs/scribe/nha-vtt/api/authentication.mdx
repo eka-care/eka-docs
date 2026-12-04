@@ -1,0 +1,81 @@
+---
+title: "Authentication"
+description: "Which Aarogya Vaarta sign-in method fits your application, how long each token lasts, and when to use cookies or a bearer token."
+type: guide
+icon: "key"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+Aarogya Vaarta has one kind of session and three ways to start it. Choose the way by where your application runs, not by what it does afterwards.
+
+## In short
+
+- A server signs in with a password. A desktop or native application uses device sign-in. A browser application uses cookies or single sign-on.
+- The session is an access token that lasts 15 minutes and a refresh token that lasts 30 days.
+- A refresh token is spent the moment it is used. Always store the new one.
+- A browser never handles a token. Vaarta sets, renews and clears its cookies.
+
+## Three ways to sign in
+
+| | Password | Device sign-in | Single sign-on |
+| --- | --- | --- | --- |
+| Built for | A server or a script | A desktop or native application | A browser, in an organisation with an identity provider |
+| The user types the password into | Your application | The Vaarta page in the browser | The identity provider |
+| Tokens reach you | In the response body, and as cookies | In the response body only | As cookies only |
+| Needs a browser | No | Yes, for the approval | Yes |
+| Starts with | [Sign in with a password](/api-sdk/scribe/nha-vtt/auth/password-login) | [Start a device sign-in](/api-sdk/scribe/nha-vtt/auth/device-code) | The provider's login path from [Read the sign-in options](/api-sdk/scribe/nha-vtt/auth/mode-get) |
+
+Use device sign-in for any application installed on a user's machine. The application never sees the password.
+
+## The two tokens
+
+| | Access token | Refresh token |
+| --- | --- | --- |
+| What it is | A signed JWT | An opaque random string |
+| What it does | Proves who the user is on every call | Buys a new access token |
+| Default lifetime | 15 minutes | 30 days |
+| How often it is used | On every call | Once |
+| Cookie name | `scribe_session` | `scribe_refresh` |
+| Ended by | Expiry only | Use, sign-out or expiry |
+
+The lifetimes and the cookie names are settings of the deployment. Read `expires_in` and `refresh_expires_in` from the sign-in response instead of assuming the defaults.
+
+## Refreshing
+
+A refresh returns a new access token and a new refresh token. The refresh token you sent stops working at once.
+
+Three rules follow:
+
+- Store the new refresh token before you do anything else with the response.
+- Run one refresh at a time. Of two parallel refreshes with the same token, one fails with `invalid_refresh_token`.
+- Each client holds its own refresh token. A desktop application and a browser of the same user do not disturb each other.
+
+## Cookies or a bearer token
+
+| | Cookies | Bearer token |
+| --- | --- | --- |
+| Use it from | A browser page served by the Vaarta host | A server, a desktop or a native application |
+| You send | Nothing. The browser sends the cookies | `Authorization: Bearer <access_token>` |
+| When the access token expires | Vaarta renews it on the same request | The call returns `401` `token_expired`, and you refresh |
+| When the session is over | `403` `session_expired` | `401` `invalid_refresh_token` on refresh |
+
+Both cookies are `HttpOnly`, so a script on the page cannot read them.
+
+## Signing out
+
+[Sign out](/api-sdk/scribe/nha-vtt/auth/session-logout) ends the refresh token and clears the cookies. An access token already issued keeps working until it expires, at most 15 minutes later by default. Discard it in your application.
+
+A user who came in through single sign-on signs out through the provider's logout path instead. That path also ends the session at the identity provider.
+
+## How you know it worked
+
+[Read the signed-in user](/api-sdk/scribe/nha-vtt/auth/session-whoami) returns `200`. After sign-out, a refresh with the old token returns `401`.
+
+## Next steps
+
+- [Authentication](/api-sdk/scribe/nha-vtt/auth/overview) lists the calls for each method in order.
+- [Authentication errors](/api-sdk/scribe/nha-vtt/auth/errors) lists every code a sign-in call returns.

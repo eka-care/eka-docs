@@ -1,0 +1,156 @@
+---
+title: "Embed fields, events and errors"
+sidebarTitle: "Fields, events and errors"
+description: "Every field the EMR embed accepts, every event it sends, the published document fields, the redirect parameters and the error codes."
+type: resource
+icon: "list"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+The contract of the Aarogya Vaarta EMR embed: what your page sends, what it receives, and the codes it must handle.
+
+## The script
+
+Served at `/scribe-embed.js` on your Vaarta host. It adds one global, `window.EkaScribe`.
+
+| Function | What it does | Returns |
+| --- | --- | --- |
+| `EkaScribe.init(options)` | Creates a client of your own | A client with `createSession` and `destroy` |
+| `EkaScribe.createSession(request)` | Starts a session on a shared default client | `{ handoff_id, request_id }`, or `null` when it fails at once |
+| `EkaScribe.destroy()` | Stops the default client and removes its listener | Nothing |
+
+| `init` option | Default | What it sets |
+| --- | --- | --- |
+| `scribeOrigin` | The origin the script was loaded from | The Vaarta host to open and to accept messages from |
+| `embedPath` | `/embed` | The path the window opens |
+| `windowName` | `eka-scribe` | The name of the window. A window of this name is reused, never reloaded |
+| `windowFeatures` | `width=1280,height=860` | The size of the window |
+
+## Request fields
+
+Only these fields leave your page. Anything else on the request is dropped.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `session_id` | string | Your own id for the session, 16 to 32 characters. Leave it out and Vaarta creates one |
+| `templates` | string[] | Template ids of this deployment. Leave it out to use the doctor's default |
+| `language_hint` | string[] | The languages spoken, as codes the deployment supports, for example `en` or `hi` |
+| `patient_details` | object | `oid`, `name`, `age`, `gender`, `mobile`. Stored on the session. `oid` is your patient identifier |
+| `additional_data` | object | Stored on the session as it is. Put your appointment and visit ids here |
+
+Four keys of `additional_data` have a meaning to Vaarta.
+
+| Key | Type | What it does |
+| --- | --- | --- |
+| `title` | string | Becomes the title of the session. The doctor can change it |
+| `attendees` | string | Who was present. Shown in medical mode, and the doctor can change it |
+| `callback_url` | string | Where the browser goes on publish. `http` or `https` only. It replaces `onPublish` |
+| `public_key` | object or string | An RSA public key as a JWK, of 2048 bits or more. The FHIR bundle is encrypted to it |
+
+## Events
+
+Events arrive on the functions you pass in the request.
+
+| Callback | Fires when | Argument |
+| --- | --- | --- |
+| `onAck` | Vaarta has created the session. Once per request | `{ session_id }` |
+| `onStatus` | The session changes phase | `{ session_id, phase }` |
+| `onPublish` | The doctor published, and no `callback_url` was sent | `{ session_id, documents }` |
+| `onError` | The request failed, in your page or in Vaarta | `{ code, message }` |
+| `onClose` | The Vaarta window was closed | None |
+
+| `phase` | What it means |
+| --- | --- |
+| `idle` | The session is open and recording has not started |
+| `recording` | The doctor is recording |
+| `paused` | Recording is paused |
+| `processing` | Recording has stopped and the note is being written |
+| `output` | The note is ready for review |
+| `error` | Processing failed |
+
+## Published documents
+
+Each entry of `documents` describes one published document. The content is not in the event.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `document_id` | string | The id of the document |
+| `document_name` | string | The name shown to the doctor |
+| `template_id` | string | The template the document was written for |
+| `document_type` | string | The kind of document, for example `notes` |
+| `type` | string | The type recorded for the document |
+| `status` | string | `success` for a document that was written |
+| `errors` | array | Faults recorded while the document was written |
+| `warnings` | array | Warnings recorded while the document was written |
+| `presigned_url` | string or null | A link to the note as sections in JSON. `null` when you sent `public_key` |
+| `fhir_url` | string or null | A link to the FHIR bundle. `null` outside medical mode |
+
+With `public_key`, the file at `fhir_url` is a compact JWE. The key is wrapped with `RSA-OAEP-256` and the content is encrypted with `A256GCM`.
+
+## Callback URL
+
+When the session carries `additional_data.callback_url`, publish sends the Vaarta window to that URL. One `doc_url` parameter is added per document, after any parameters the URL already has.
+
+```
+https://emr.example.org/vaarta/callback?visit=58812&doc_url=<link>
+```
+
+| Rule | Detail |
+| --- | --- |
+| Which link is `doc_url` | `fhir_url` when the document has one, otherwise `presigned_url` |
+| What is not added | The session id and the document id. Put your own reference in the URL |
+| When it applies | Every publish of that session, including one made days later |
+| What your route does | Reads each `doc_url`, and has your server fetch it at once |
+
+## Redirect handoff
+
+An EMR that cannot keep a page open sends the browser to `/embed` on the Vaarta host, with the request as query parameters.
+
+```
+https://vaarta.example.org/embed?callback_url=https%3A%2F%2Femr.example.org%2Fvaarta%2Fcallback%3Fvisit%3D58812&templates=3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01&language_hint=en&title=Follow-up
+```
+
+| Parameter | Required | What it is |
+| --- | --- | --- |
+| `callback_url` | Yes | Where the browser goes on publish. Any http(s) URL, localhost included |
+| `session_id` | No | Your own id for the session |
+| `templates` | No | Template ids, separated by commas |
+| `language_hint` | No | Language codes, separated by commas |
+| `public_key` | No | The JWK as a JSON string |
+| Any other name | No | Stored in `additional_data` as a string, `title` and `attendees` included |
+
+A request without a valid http(s) `callback_url` is ignored. The request is held for 15 minutes while the doctor signs in.
+
+## Error codes
+
+All codes arrive at `onError`. The `message` is a sentence you can show to the doctor.
+
+| `code` | Raised by | Cause | Do this |
+| --- | --- | --- | --- |
+| `unsupported_origin` | The script, at once | Your page is open as a file | Serve it over `http` or `https` |
+| `popup_blocked` | The script, at once | The browser blocked the window | Call `createSession` directly in a click, and allow pop-ups |
+| `connect_timeout` | The script, after 10 minutes | The Vaarta window never answered | Check the Vaarta host, then let the user try again |
+| `session_in_progress` | Vaarta | A session is recording, paused or processing | The doctor finishes it first |
+| `session_awaiting_publish` | Vaarta | An earlier note from your EMR is not yet published | The doctor publishes it first |
+| `scribe_not_ready` | Vaarta | Vaarta was still starting | Let the user try again |
+| `create_session_failed` | Vaarta | The session could not be created after three attempts | Let the user try again |
+| `invalid_request` | Vaarta | The message carried no request id or handoff id | Use the script as served, without changes |
+
+## Behaviour to rely on
+
+| Behaviour | Detail |
+| --- | --- |
+| Sign-in | A request sent before the doctor [signs in](/docs/scribe/nha-vtt/api/authentication) is held for 15 minutes, and runs as soon as they are in |
+| No duplicates | The script sends the request again until it is acknowledged. Vaarta creates one session per request |
+| Window reuse | A second `createSession` while the window is open brings it to the front. It never reloads a recording |
+| Event ownership | Status and publish events go only to the origin that started the session |
+| Publish without a listener | With no `callback_url`, publish needs your page open. Otherwise the doctor is told the note could not be sent back |
+
+## Next steps
+
+- [Add Vaarta to a React EMR](/docs/scribe/nha-vtt/embed/react) uses these fields in a working component.
+- [EMR embed test cases](/docs/scribe/nha-vtt/embed/test-cases) lists the checks to pass before you go live.
