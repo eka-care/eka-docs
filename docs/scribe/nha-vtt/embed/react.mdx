@@ -25,6 +25,7 @@ Add a button to your React EMR that opens Aarogya Vaarta for the patient on scre
 - Your app is served over `http` or `https`.
 - The host of your Vaarta deployment. The code below uses `https://vaarta.example.org`.
 - Pop-ups allowed for your app's domain.
+- Your facility's HFR ID, `IN` followed by digits. Every request must carry it.
 - A template id, if you want to set the note format. See [List the templates](/api-sdk/scribe/nha-vtt/sessions/templates-list).
 
 ## 1. Load the script
@@ -82,7 +83,7 @@ interface VaartaSessionRequest {
     gender?: string;
     mobile?: number;
   };
-  additional_data?: Record<string, unknown>;
+  additional_data: { hfr_id: string; [key: string]: unknown };
 
   onAck?: (x: { session_id: string }) => void;
   onStatus?: (x: { session_id: string; phase: string }) => void;
@@ -176,6 +177,7 @@ function StartVaartaButton({ appointment }: { appointment: Appointment }) {
             gender: appointment.patientGender,
           },
           additional_data: {
+            hfr_id: appointment.facilityHfrId,
             title: `${appointment.patientName}, ${appointment.visitType}`,
             emr_appointment_id: appointment.id,
           },
@@ -227,6 +229,7 @@ If the doctor may close your page before publishing, send `additional_data.callb
 | --- | --- | --- |
 | `popup_blocked` | The call was not made directly in the click, or pop-ups are blocked | Remove any `await` before `createSession`, or ask the user to allow pop-ups |
 | `unsupported_origin` | The page is open as a file | Serve the page over `http` or `https` |
+| `facility_not_authorised` | `additional_data.hfr_id` is missing or not `IN` followed by digits | Send your facility's HFR ID with every request |
 | `session_in_progress` | Vaarta is already recording another session | Show the message. The doctor finishes that session first |
 | `session_awaiting_publish` | An earlier note has not been published | Show the message. The doctor publishes it first |
 | No `onAck`, and no error | The doctor has not [signed in to Vaarta](/docs/scribe/nha-vtt/api/authentication) yet | Wait. The session is created as soon as they sign in |

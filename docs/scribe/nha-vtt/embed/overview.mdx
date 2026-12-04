@@ -16,7 +16,7 @@ The embed lets a doctor start an Aarogya Vaarta session from your EMR and sends 
 ## In short
 
 - Your page opens Vaarta in its own window and talks to it by `postMessage`.
-- You pass the patient, the template, the language and your own references. The doctor types none of it.
+- You pass your facility's HFR ID, the patient, the template, the language and your own references. The doctor types none of it.
 - The doctor [signs in to Vaarta](/docs/scribe/nha-vtt/api/authentication) in that window. Your EMR never handles a Vaarta token.
 - On publish you receive links to the note, by callback function or at a URL you name.
 - An EMR that cannot keep a page open uses the redirect handoff instead of the script.
@@ -27,6 +27,7 @@ The embed lets a doctor start an Aarogya Vaarta session from your EMR and sends 
 - The host of your Vaarta deployment.
 - Pop-ups allowed for your EMR's domain.
 - A user account in Vaarta for each doctor.
+- Your facility's ID in the Health Facility Registry (HFR), `IN` followed by digits. Every request must carry it in `additional_data.hfr_id`.
 - For the redirect handoff, your callback origin added to the deployment's allowed list by its administrator.
 
 ## How the doctor uses it
@@ -109,11 +110,13 @@ Each published document carries up to two links.
 
 Both links expire. Fetch them from your server at once and store the content, never the link.
 
-Send an RSA public key in `additional_data.public_key` to receive the FHIR bundle encrypted to that key. `presigned_url` is then `null`, and only your private key opens the note.
+Send an RSA public key in `additional_data.public_key` to receive the FHIR bundle encrypted to that key. `presigned_url` is then `null`, and only your private key opens the note. See [Decrypt the FHIR bundle](/docs/scribe/nha-vtt/embed/events#decrypt-the-fhir-bundle).
 
 ## When it goes wrong
 
 Every failure reaches `onError` with a `code` and a `message` that is safe to show. The full list is on [Embed fields, events and errors](/docs/scribe/nha-vtt/embed/events#error-codes).
+
+A request without a valid `hfr_id` fails at once with `facility_not_authorised`, and no window opens.
 
 If the Vaarta window never answers, usually because the doctor never finished signing in, the script gives up after 10 minutes with `connect_timeout`.
 

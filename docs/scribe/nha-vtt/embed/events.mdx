@@ -40,12 +40,13 @@ Only these fields leave your page. Anything else on the request is dropped.
 | `templates` | string[] | Template ids of this deployment. Leave it out to use the doctor's default |
 | `language_hint` | string[] | The languages spoken, as codes the deployment supports, for example `en` or `hi` |
 | `patient_details` | object | `oid`, `name`, `age`, `gender`, `mobile`. Stored on the session. `oid` is your patient identifier |
-| `additional_data` | object | Stored on the session as it is. Put your appointment and visit ids here |
+| `additional_data` | object | **Required**, because it carries `hfr_id`. Stored on the session as it is. Put your appointment and visit ids here |
 
-Four keys of `additional_data` have a meaning to Vaarta.
+Five keys of `additional_data` have a meaning to Vaarta.
 
 | Key | Type | What it does |
 | --- | --- | --- |
+| `hfr_id` | string | **Required.** Your facility's ID in the Health Facility Registry: `IN` followed by digits. Without a valid one, no session starts. In medical mode it becomes the facility of the FHIR bundle |
 | `title` | string | Becomes the title of the session. The doctor can change it |
 | `attendees` | string | Who was present. Shown in medical mode, and the doctor can change it |
 | `callback_url` | string | Where the browser goes on publish. `http` or `https` only. It replaces `onPublish` |
@@ -89,7 +90,55 @@ Each entry of `documents` describes one published document. The content is not i
 | `presigned_url` | string or null | A link to the note as sections in JSON. `null` when you sent `public_key` |
 | `fhir_url` | string or null | A link to the FHIR bundle. `null` outside medical mode |
 
-With `public_key`, the file at `fhir_url` is a compact JWE. The key is wrapped with `RSA-OAEP-256` and the content is encrypted with `A256GCM`.
+With `public_key`, the file at `fhir_url` is a compact JWE. The key is wrapped with `RSA-OAEP-256` and the content is encrypted with `A256GCM`. To open it, see [Decrypt the FHIR bundle](#decrypt-the-fhir-bundle).
+
+## Decrypt the FHIR bundle
+
+Fetch the file at `fhir_url` as text, then open it with your private key. The JWE header carries the `kid` of your public key, if it had one, so you can tell which key to use.
+
+<Tabs>
+  <Tab title="Browser">
+
+```javascript
+import { compactDecrypt } from "jose";
+
+// privateKey: a CryptoKey kept in IndexedDB since the handoff
+const token = await fetch(fhirUrl).then((r) => r.text());
+const { plaintext } = await compactDecrypt(token, privateKey);
+const bundle = JSON.parse(new TextDecoder().decode(plaintext));
+```
+
+Make a key pair for each handoff with WebCrypto, `RSA-OAEP` with `SHA-256` and 2048 bits. Keep the private half non-extractable, and delete it once the note is saved. Never ship a fixed private key in your page.
+
+  </Tab>
+  <Tab title="Node.js">
+
+```javascript
+import { compactDecrypt, importJWK } from "jose";
+
+const token = await fetch(fhirUrl).then((r) => r.text());
+const key = await importJWK(privateJwk, "RSA-OAEP-256");
+const { plaintext } = await compactDecrypt(token, key);
+const bundle = JSON.parse(new TextDecoder().decode(plaintext));
+```
+
+  </Tab>
+  <Tab title="Python">
+
+```python
+import json
+from joserfc import jwe
+from joserfc.jwk import RSAKey
+
+registry = jwe.JWERegistry(algorithms=["RSA-OAEP-256", "A256GCM"])
+result = jwe.decrypt_compact(token, RSAKey.import_key(private_jwk), registry=registry)
+bundle = json.loads(result.plaintext)
+```
+
+  </Tab>
+</Tabs>
+
+A key that is not usable, such as a private key or one under 2048 bits, fails the publish with `bad_request`. Vaarta never falls back to a readable bundle.
 
 ## Callback URL
 
@@ -111,12 +160,13 @@ https://emr.example.org/vaarta/callback?visit=58812&doc_url=<link>
 An EMR that cannot keep a page open sends the browser to `/embed` on the Vaarta host, with the request as query parameters.
 
 ```
-https://vaarta.example.org/embed?callback_url=https%3A%2F%2Femr.example.org%2Fvaarta%2Fcallback%3Fvisit%3D58812&templates=3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01&language_hint=en&title=Follow-up
+https://vaarta.example.org/embed?callback_url=https%3A%2F%2Femr.example.org%2Fvaarta%2Fcallback%3Fvisit%3D58812&hfr_id=IN1234567890&templates=3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01&language_hint=en&title=Follow-up
 ```
 
 | Parameter | Required | What it is |
 | --- | --- | --- |
 | `callback_url` | Yes | Where the browser goes on publish. Any http(s) URL, localhost included |
+| `hfr_id` | Yes | Your facility's HFR ID: `IN` followed by digits |
 | `session_id` | No | Your own id for the session |
 | `templates` | No | Template ids, separated by commas |
 | `language_hint` | No | Language codes, separated by commas |
@@ -125,6 +175,21 @@ https://vaarta.example.org/embed?callback_url=https%3A%2F%2Femr.example.org%2Fva
 
 A request without a valid http(s) `callback_url` is ignored. The request is held for 15 minutes while the doctor signs in.
 
+### When the redirect is refused
+
+`hfr_id` is checked as soon as the link opens, before sign-in. Without a valid one no session starts. The browser goes to `callback_url` with two parameters instead of `doc_url`:
+
+```
+https://emr.example.org/vaarta/callback?visit=58812&error=facility_not_authorised&error_description=You+are+not+authorised+to+use+this+service...
+```
+
+| Parameter | What it is |
+| --- | --- |
+| `error` | The error code, `facility_not_authorised` |
+| `error_description` | A sentence you can show to the doctor |
+
+Your callback route reads `error` first. When it is present there is no `doc_url`, and nothing was recorded. If `callback_url` cannot be used, the doctor sees the message in Vaarta instead.
+
 ## Error codes
 
 All codes arrive at `onError`. The `message` is a sentence you can show to the doctor.
@@ -132,6 +197,7 @@ All codes arrive at `onError`. The `message` is a sentence you can show to the d
 | `code` | Raised by | Cause | Do this |
 | --- | --- | --- | --- |
 | `unsupported_origin` | The script, at once | Your page is open as a file | Serve it over `http` or `https` |
+| `facility_not_authorised` | The script at once, and Vaarta again on receipt | `additional_data.hfr_id` is missing or is not `IN` followed by digits | Send your facility's HFR ID. In a redirect, it arrives as the `error` parameter on `callback_url` |
 | `popup_blocked` | The script, at once | The browser blocked the window | Call `createSession` directly in a click, and allow pop-ups |
 | `connect_timeout` | The script, after 10 minutes | The Vaarta window never answered | Check the Vaarta host, then let the user try again |
 | `session_in_progress` | Vaarta | A session is recording, paused or processing | The doctor finishes it first |
