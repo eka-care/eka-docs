@@ -1,0 +1,93 @@
+---
+title: "Agent runs"
+sidebarTitle: "Overview"
+description: "Stream a Aarogya Vaarta document section by section as it is written, pause a run for the user's input, and edit a document by chat."
+type: overview
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+An agent run writes a document from a session's transcript and streams it to you as it is written. Use these calls when you build your own screen for the note and want it to fill in live.
+
+- Three calls under `/voice/v1/scribe/agent`, each answering with a stream of [AG-UI events](/docs/scribe/nha-vtt/api/agent-events).
+- A run writes one document for one template, from a session that has been ended.
+- A run pauses when the agent calls a tool your screen offers. You have 30 minutes to resume it.
+- Chat edits work on markdown you send, and save nothing.
+- An integration that only needs the finished note does not need this module. It polls [Read a session](/api-sdk/scribe/nha-vtt/sessions/session-get).
+
+## Prerequisites
+
+- A session that has been ended and has a transcript. See [Sessions](/api-sdk/scribe/nha-vtt/sessions/overview).
+- A template id from [List the templates](/api-sdk/scribe/nha-vtt/sessions/templates-list).
+- An access token for the user who owns the session. See [Authentication](/api-sdk/scribe/nha-vtt/auth/overview).
+- A client that reads server-sent events from a `POST` response. The browser `EventSource` object sends `GET` only, so use `fetch` and read the body as a stream.
+
+## Base URL
+
+| Environment | Base URL |
+| --- | --- |
+| Your deployment | `https://<vaarta_host>`, the host your administrator gives you |
+| Local | `http://localhost:8000` |
+
+## How a run goes
+
+```mermaid
+sequenceDiagram
+    participant App as Your application
+    participant V as Vaarta
+    App->>V: POST /voice/v1/scribe/agent/runs/{template_id}
+    V-->>App: RUN_STARTED
+    V-->>App: STATE_SNAPSHOT, no sections yet
+    loop each section
+        V-->>App: TOOL_CALL_START, TOOL_CALL_END
+        V-->>App: STATE_DELTA, one section added
+    end
+    alt the agent calls one of your tools
+        V-->>App: TOOL_CALL_START, TOOL_CALL_END, stream ends
+        App->>V: POST .../runs/{template_id}/resume
+        V-->>App: TOOL_CALL_RESULT, then the run continues
+    end
+    V-->>App: STATE_SNAPSHOT, the whole document
+    V-->>App: RUN_FINISHED
+```
+
+## What to build
+
+| Call | Build it | Why |
+| --- | --- | --- |
+| [Start a run](/api-sdk/scribe/nha-vtt/agent/runs-start) | Mandatory | Writes the document and streams it |
+| [Resume a paused run](/api-sdk/scribe/nha-vtt/agent/runs-resume) | Only if you send `tools` | A run with no tools never pauses |
+| [Edit a document by chat](/api-sdk/scribe/nha-vtt/agent/documents-chat) | Optional | Lets the user change the note by asking |
+
+## Field names differ by call
+
+| Call | Body field names | Example |
+| --- | --- | --- |
+| Start a run | Camel case | `threadId`, `runId`, `forwardedProps` |
+| Resume a paused run | Underscores | `thread_id`, `run_id`, `tool_call_id` |
+| Edit a document by chat | Underscores | `thread_id`, `run_id`, `document_markdown` |
+
+Events in the stream always use camel case: `threadId`, `toolCallId`, `messageId`.
+
+## When it goes wrong
+
+A run fails in one of two places, and your client must handle both.
+
+| Where | What you see | Do this |
+| --- | --- | --- |
+| Before the stream opens | An HTTP status of `400` or above, with a JSON body carrying `detail` | Branch on the status. See [Agent runs errors](/api-sdk/scribe/nha-vtt/agent/errors) |
+| Inside the stream | HTTP `200`, then a `RUN_ERROR` event with a `code` | Branch on the code. See [Agent events](/docs/scribe/nha-vtt/api/agent-events#error-codes) |
+
+A stream that ends with neither `RUN_FINISHED` nor `RUN_ERROR` is a paused run if its last tool call was one of your tools. Otherwise the connection dropped: start the run again with `document_id`.
+
+## Certification
+
+The checks your integration must pass are on [Agent runs test cases](/docs/scribe/nha-vtt/api/test-cases).
+
+## Next steps
+
+- [Agent events](/docs/scribe/nha-vtt/api/agent-events) gives the shape of every event and how to apply a `STATE_DELTA`.
+- [Start a run](/api-sdk/scribe/nha-vtt/agent/runs-start) has the request body and a curl command to try.

@@ -1,0 +1,2869 @@
+openapi: 3.1.1
+info:
+  x-portal:
+    module: sessions
+    label: Sessions
+    position: 2
+    icon: microphone
+  title: Vaarta Sessions
+  summary: Record a conversation, upload its audio and read back the transcript and the structured note.
+  description: 'The session calls of the MedScribeAlliance protocol, version 0.1, as Vaarta serves them.
+
+    A session is one recorded conversation. You create it, upload audio to it, end it,
+
+    and poll it until the transcript and the documents for the templates you chose are ready.
+
+
+    Every call takes an optional `MSA-Version` header. A version that is not in
+
+    `supported_versions` of the discovery document is refused with `400` `unsupported_version`.'
+  version: '0.1'
+  contact:
+    name: National Health Authority India
+  x-abdm-gateway: vaarta
+  x-abdm-module: sessions
+  x-abdm-phase: 1
+  x-abdm-roles:
+  - emr
+servers:
+- url: https://{vaarta_host}
+  description: The Vaarta deployment you integrate with. Your administrator gives you the host.
+  variables:
+    vaarta_host:
+      default: vaarta.example.org
+tags:
+- name: Discovery
+- name: Templates
+- name: Sessions
+- name: Audio
+- name: Webhooks
+security:
+- bearerAuth: []
+paths:
+  /voice/v1/.well-known/medscribealliance:
+    get:
+      tags:
+      - Discovery
+      summary: Read what this deployment supports
+      description: 'Returns the discovery document: the base URL, the audio formats, the upload methods,
+
+        the models and the languages this deployment accepts.
+
+
+        Call it once at start-up, before you create a session, and take the values from it
+
+        instead of writing them into your code. It needs no access token. The response may be
+
+        cached for three hours.
+
+
+        Vaarta accepts the upload methods `chunked` and `single`. To be told when a session
+
+        changes state, register a webhook at `endpoints.webhooks_url` with
+
+        [Register a webhook](#sessions_webhook_register), or poll
+
+        [Read a session](#sessions_session_get).
+
+
+        `authentication.supported_methods` lists `oidc` when the deployment has an identity
+
+        provider, and `client_credentials` when that provider issues tokens to backends.
+
+        `authentication.oidc` then names the provider and its token endpoint. With no provider
+
+        the list is empty, and you sign in with a password or a device code.
+
+
+        The same document is served at `/.well-known/medscribealliance` on the host root.'
+      operationId: sessions_discovery_get
+      parameters:
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      responses:
+        '200':
+          description: The discovery document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryResponse'
+              examples:
+                discovery:
+                  summary: A deployment in medical mode
+                  value:
+                    protocol: medscribealliance
+                    protocol_version: '0.1'
+                    supported_versions:
+                    - '0.1'
+                    service:
+                      name: Vaarta
+                      documentation_url: https://vaarta.example.org/voice/docs
+                      support_email: admin@example.org
+                    endpoints:
+                      base_url: https://vaarta.example.org/voice/v1
+                      webhooks_url: https://vaarta.example.org/voice/v1/webhooks
+                      templates_url: https://vaarta.example.org/voice/api/v1/template
+                    authentication:
+                      supported_methods:
+                      - oidc
+                      - client_credentials
+                      oidc:
+                        issuer: https://nhpr.example.org
+                        authorization_endpoint: https://nhpr.example.org/o/authorize/
+                        token_endpoint: https://nhpr.example.org/o/token/
+                        scopes_supported:
+                        - openid
+                        - profile
+                        - email
+                    capabilities:
+                      audio_formats:
+                      - audio/webm;codecs=opus
+                      - audio/wav
+                      - audio/ogg
+                      - audio/ogg;codecs=opus
+                      - audio/mp4
+                      - audio/m4a
+                      - audio/mp3
+                      max_chunk_duration_seconds: 20
+                      upload_methods:
+                      - chunked
+                      - single
+                      webhook_delivery: true
+                      client_sdk_delivery: true
+                      storage_providers:
+                      - aws
+                    models:
+                    - id: lite
+                      display_name: Lite
+                      languages:
+                      - en
+                      - hi
+                      max_session_duration_seconds: 600
+                      response_speed: fast
+                      features:
+                        realtime_transcription: false
+                        speaker_diarization: false
+                        custom_templates: false
+                    - id: pro
+                      display_name: Professional
+                      languages:
+                      - en
+                      - hi
+                      max_session_duration_seconds: 3600
+                      response_speed: standard
+                      features:
+                        realtime_transcription: true
+                        speaker_diarization: true
+                        custom_templates: true
+                    languages:
+                      supported:
+                      - en
+                      - hi
+                      auto_detection: false
+          headers:
+            Cache-Control:
+              description: '`max-age=10800`, three hours.'
+              schema:
+                type: string
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          description: The `MSA-Version` header names a protocol version this deployment does not support.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtocolError'
+              examples:
+                unsupported_version:
+                  summary: The request asked for a version that is not in `supported_versions`
+                  value:
+                    error:
+                      code: unsupported_version
+                      message: Protocol version 0.2 is not supported
+                      details:
+                        requested_version: '0.2'
+                        supported_versions:
+                        - '0.1'
+        '500':
+          description: The document could not be built.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtocolError'
+              examples:
+                internal_error:
+                  summary: The server failed to build the document
+                  value:
+                    error:
+                      code: internal_error
+                      message: Failed to generate discovery document
+      security: []
+  /voice/v1/templates:
+    get:
+      tags:
+      - Templates
+      summary: List the templates you can ask for
+      description: 'Returns the templates available to the signed-in user. A template decides the shape
+        of
+
+        the document Vaarta writes from the conversation, for example clinical notes or a
+
+        meeting summary.
+
+
+        Call it before [Create a session](#sessions_session_create) and pass up to two of the
+
+        returned `id` values in `templates`. An id that is not in this list is refused there.'
+      operationId: sessions_templates_list
+      parameters:
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      responses:
+        '200':
+          description: The templates the caller can use.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/scribe__schemas__templates__TemplatesListResponse'
+              examples:
+                templates:
+                  summary: Two templates
+                  value:
+                    templates:
+                    - id: 3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01
+                      name: Clinical Notes
+                      description: History, examination, diagnosis and plan from a consultation.
+                    - id: 7c2e1a54-9b3d-4e8f-a1c2-5d6e7f8a9b02
+                      name: SOAP
+                      description: Subjective, Objective, Assessment and Plan.
+        '401':
+          description: The access token has expired, or it carries no business id.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/AuthError'
+                - $ref: '#/components/schemas/ProtocolError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+                authentication_failed:
+                  summary: The token carries no business id
+                  value:
+                    error:
+                      code: authentication_failed
+                      message: Missing or invalid authentication credentials
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The templates could not be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtocolError'
+              examples:
+                internal_error:
+                  summary: The server failed to read the templates
+                  value:
+                    error:
+                      code: internal_error
+                      message: Failed to retrieve templates
+  /voice/v1/sessions:
+    post:
+      tags:
+      - Sessions
+      summary: Create a session
+      description: 'Opens a session for one conversation and returns where to upload its audio.
+
+
+        Before you call it, read the discovery document and choose your templates. Send
+
+        `upload_type` as `chunked` when you record live and upload a file every few seconds,
+
+        or `single` when you already hold one complete recording. `stream` is refused.
+
+
+        The response gives `session_id`, `upload_url` and `expires_at`, which is one hour
+
+        after creation. Upload the audio and end the session before that time.
+
+        Anything you put in `additional_data` comes back unchanged when you read the session.'
+      operationId: sessions_session_create
+      parameters:
+      - name: version
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Upload URL contract version.
+          title: Version
+        description: Upload URL contract. Leave it out to upload through [Upload audio](#sessions_audio_upload).
+          With `v2`, a chunked session returns `upload_url` as a presigned POST form for the storage bucket
+          instead of a URL.
+        example: v2
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSessionRequest'
+            examples:
+              chunked:
+                summary: A live consultation, uploaded in chunks
+                value:
+                  upload_type: chunked
+                  session_mode: consultation
+                  templates:
+                  - 3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01
+                  language_hint:
+                  - en
+                  - hi
+                  transcript_language: en
+                  session_details:
+                    oid: patient-1042
+                  additional_data:
+                    encounter_id: enc-58812
+              single:
+                summary: One complete recording
+                value:
+                  upload_type: single
+                  session_mode: dictation
+                  templates:
+                  - 3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01
+                  language_hint:
+                  - en
+      responses:
+        '201':
+          description: The session is open and ready for audio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateSessionResponse'
+              examples:
+                created:
+                  summary: A chunked session
+                  value:
+                    session_id: ses_abc123def456
+                    status: created
+                    created_at: '2026-11-12T10:30:00Z'
+                    expires_at: '2026-11-12T11:30:00Z'
+                    upload_url: https://vaarta.example.org/voice/v1/sessions/ses_abc123def456/audio
+                    storage_provider: null
+                    session_details:
+                      oid: patient-1042
+        '400':
+          description: The body is invalid, a template is not available, or `upload_type` is `stream`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ProtocolError'
+                - $ref: '#/components/schemas/ServiceError'
+              examples:
+                BAD_REQUEST:
+                  summary: A field failed validation
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> upload_type'': Field required'
+                bad_request:
+                  summary: A template id is not in the caller's list
+                  value:
+                    status: failed
+                    error:
+                      code: bad_request
+                      message: Template 'soap' is not available
+                      display_message: Template 'soap' is not available
+                    txn_id: ''
+                    b_id: '7171'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '409':
+          description: The `session_id` you supplied is already in use.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                txn_already_initialized:
+                  summary: The session id already exists
+                  value:
+                    status: failed
+                    error:
+                      code: txn_already_initialized
+                      message: Transaction already initialized
+                      display_message: Transaction already initialized
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+  /voice/v1/sessions/{session_id}/audio/{file_name}:
+    post:
+      tags:
+      - Audio
+      summary: Upload audio to a session
+      description: 'Uploads one audio file to an open session. The body is the raw audio bytes, not a
+        form.
+
+
+        For a `chunked` session, call it once per chunk and number the file names in order:
+
+        `audio_0.webm`, `audio_1.webm`, and so on. Keep each chunk at 20 seconds or less.
+
+        Vaarta starts transcribing a chunk as soon as it lands.
+
+
+        For a `single` session, call it once with the complete recording, and Vaarta splits
+
+        it for you.
+
+
+        Send a `Content-Type` that the discovery document lists. The usual spellings of those
+
+        types are taken too: `audio/webm`, `audio/mpeg`, `audio/x-m4a`, `audio/x-wav`. If you
+
+        send none, the type is taken from the file extension. Upload stops being accepted once the session
+        has ended.'
+      operationId: sessions_audio_upload
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The session id returned by Create a session.
+        example: ses_abc123def456
+      - name: file_name
+        in: path
+        required: true
+        schema:
+          type: string
+          description: Audio filename with extension (e.g., audio_0.webm, audio_1.mp3)
+          title: File Name
+        description: The file name with its extension. In a chunked session the number before the extension
+          sets the order of the audio.
+        example: audio_0.webm
+      - name: Content-Type
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Content-Type
+        description: The audio MIME type, one of `capabilities.audio_formats` in the discovery document.
+        example: audio/webm;codecs=opus
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      responses:
+        '200':
+          description: The file is stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_id:
+                    type: string
+                  success:
+                    type: boolean
+                  original_filename:
+                    type: string
+                    description: The file name you sent in the path.
+              examples:
+                uploaded:
+                  summary: The first chunk is stored
+                  value:
+                    session_id: ses_abc123def456
+                    success: true
+                    original_filename: audio_0.webm
+        '400':
+          description: The session no longer accepts audio, or the format is not supported.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtocolError'
+              examples:
+                session_ended:
+                  summary: The session has already been ended
+                  value:
+                    error:
+                      code: session_ended
+                      message: Session has ended, cannot upload audio
+                session_completed:
+                  summary: Processing has already finished
+                  value:
+                    error:
+                      code: session_completed
+                      message: Session processing completed, cannot upload audio
+                invalid_audio_format:
+                  summary: The audio type is not in the discovery document
+                  value:
+                    error:
+                      code: invalid_audio_format
+                      message: Audio format 'audio/flac' is not supported
+                      details:
+                        provided_format: audio/flac
+                        supported_formats:
+                        - audio/webm;codecs=opus
+                        - audio/wav
+        '404':
+          description: No session with this id belongs to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                transaction_not_found:
+                  summary: The session id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: transaction_not_found
+                      message: Transaction not found
+                      display_message: Transaction not found
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+      requestBody:
+        required: true
+        description: The raw audio bytes.
+        content:
+          audio/webm:
+            schema:
+              type: string
+              format: binary
+          audio/wav:
+            schema:
+              type: string
+              format: binary
+          audio/mp4:
+            schema:
+              type: string
+              format: binary
+  /voice/v1/sessions/{session_id}/audio:
+    post:
+      tags:
+      - Audio
+      summary: Upload audio to the upload URL
+      description: 'Uploads one audio file to the `upload_url` that Create a session returned, exactly
+        as
+
+        the MedScribeAlliance protocol describes. Use the URL as given; do not add to it.
+
+
+        Send a multipart form with the audio in a field named `file`. The file name of that
+
+        field names the audio. You may send raw bytes instead, with the file name in a
+
+        `Content-Disposition` header.
+
+
+        The rules for file names, chunks and audio types are those of
+
+        [Upload audio to a session](#sessions_audio_upload), which stays available.'
+      operationId: sessions_audio_upload_form
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The session id returned by Create a session.
+        example: ses_abc123def456
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      responses:
+        '200':
+          description: The file is stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_id:
+                    type: string
+                  success:
+                    type: boolean
+                  original_filename:
+                    type: string
+                    description: The file name you sent in the form or the header.
+              examples:
+                uploaded:
+                  summary: A complete recording is stored
+                  value:
+                    session_id: ses_abc123def456
+                    success: true
+                    original_filename: consultation.wav
+        '400':
+          description: No file was named, the session no longer accepts audio, or the format is not supported.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtocolError'
+              examples:
+                invalid_request:
+                  summary: The request names no audio file
+                  value:
+                    error:
+                      code: invalid_request
+                      message: Send the audio as a form file named 'file'
+                session_ended:
+                  summary: The session has already been ended
+                  value:
+                    error:
+                      code: session_ended
+                      message: Session has ended, cannot upload audio
+                invalid_audio_format:
+                  summary: The audio type is not one the deployment takes
+                  value:
+                    error:
+                      code: invalid_audio_format
+                      message: Audio format 'audio/flac' is not supported
+                      details:
+                        provided_format: audio/flac
+                        supported_formats:
+                        - audio/webm;codecs=opus
+                        - audio/wav
+        '404':
+          description: No session with this id belongs to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                transaction_not_found:
+                  summary: The session id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: transaction_not_found
+                      message: Transaction not found
+                      display_message: Transaction not found
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+      requestBody:
+        required: true
+        description: A form with the audio in the field `file`, or the raw audio bytes.
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The audio file. Its file name is kept as the name of the audio.
+          audio/wav:
+            schema:
+              type: string
+              format: binary
+  /voice/v1/sessions/{session_id}:
+    patch:
+      tags:
+      - Sessions
+      summary: Update a session
+      description: 'Changes the details of a session you have already created. Send only the fields you
+
+        want to change. A field the schema does not list is refused.
+
+
+        Use it when something becomes known after the session opens, for example the patient
+
+        identifier or the template. `session_mode` and `model` can change only before the
+
+        session is ended. The other fields can change at any time.'
+      operationId: sessions_session_update
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The session id returned by Create a session.
+        example: ses_abc123def456
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchSessionRequest'
+            examples:
+              patient:
+                summary: Attach the patient and switch the template
+                value:
+                  session_details:
+                    oid: patient-1042
+                  templates:
+                  - 7c2e1a54-9b3d-4e8f-a1c2-5d6e7f8a9b02
+      responses:
+        '200':
+          description: The session is updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatchSessionResponse'
+              examples:
+                updated:
+                  summary: The change is saved
+                  value:
+                    session_id: ses_abc123def456
+                    status: success
+                    message: Session updated successfully
+        '404':
+          description: No session with this id belongs to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                transaction_not_found:
+                  summary: The session id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: transaction_not_found
+                      message: Transaction not found
+                      display_message: Transaction not found
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '409':
+          description: '`session_mode` or `model` was sent after the session was ended.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                session_already_committed:
+                  summary: The session has already been ended
+                  value:
+                    status: failed
+                    error:
+                      code: session_already_committed
+                      message: mode and model can only be updated before the session is committed
+                      display_message: mode and model can only be updated before the session is committed
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '400':
+          description: The body is empty or carries a field that is not allowed.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ProtocolError'
+                - $ref: '#/components/schemas/ServiceError'
+              examples:
+                BAD_REQUEST:
+                  summary: An unknown field was sent
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> s3_url'': Extra inputs are not permitted'
+                bad_request:
+                  summary: No field was sent
+                  value:
+                    status: failed
+                    error:
+                      code: bad_request
+                      message: No fields supplied to update
+                      display_message: No fields supplied to update
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+    get:
+      tags:
+      - Sessions
+      summary: Read a session and its results
+      description: 'Returns the state of a session, and the transcript and documents once they are ready.
+
+        The HTTP status tells you the state, so branch on it before you read the body.
+
+
+        Poll it after [End a session](#sessions_session_end).
+
+
+        `202` means keep polling. `200` means processing has finished: read `status`, which is `completed`
+        or `failed`.
+
+        `206` means some documents are ready and some are not. `410` is reserved for a session
+
+        that passed `expires_at` without being ended.
+
+
+        Each entry in `templates` is an object with one key, the template id. Its value holds
+
+        the document `status`, the `data`, and the `document_id` you publish with. Pass
+
+        `template_id` or `document_id` to read one document instead of all of them.'
+      operationId: sessions_session_get
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The session id returned by Create a session.
+        example: ses_abc123def456
+      - name: template_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: If provided, fetch only the document for this template_id instead of all session
+            documents
+          title: Template Id
+        description: Return only the document for this template.
+        example: 3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01
+      - name: document_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: If provided, fetch only this document instead of all session documents
+          title: Document Id
+        description: Return only this document.
+      - name: version
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Upload URL contract version.
+          title: Version
+        description: Upload URL contract, as on Create a session.
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      responses:
+        '200':
+          description: Processing has finished. `status` is `completed` or `failed`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionCompletedResponse'
+              examples:
+                completed:
+                  summary: One document is ready
+                  value:
+                    session_id: ses_abc123def456
+                    status: completed
+                    created_at: '2026-11-12T10:30:00Z'
+                    completed_at: '2026-11-12T10:41:12Z'
+                    audio_files_received: 3
+                    audio_files:
+                    - 0.webm
+                    - 1.webm
+                    - 2.webm
+                    additional_data:
+                      encounter_id: enc-58812
+                    transcript: 'Doctor: What brings you in today? Patient: I have had a fever for three
+                      days.'
+                    templates:
+                    - 3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01:
+                        status: success
+                        errors: null
+                        warnings: null
+                        data:
+                          chief_complaint: Fever for three days
+                        document_id: doc_9f2c41
+                        document_type: ''
+                        publish: {}
+                    session_details:
+                      oid: patient-1042
+        '202':
+          description: The session is open or still processing. Poll again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionProcessingResponse'
+              examples:
+                processing:
+                  summary: Audio is being processed
+                  value:
+                    session_id: ses_abc123def456
+                    status: processing
+                    created_at: '2026-11-12T10:30:00Z'
+                    expires_at: '2026-11-12T11:30:00Z'
+                    audio_files_received: 3
+                    audio_files:
+                    - 0.webm
+                    - 1.webm
+                    - 2.webm
+                    additional_data:
+                      encounter_id: enc-58812
+                    transcript: ''
+        '206':
+          description: Some documents are ready and others are not.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionPartialResponse'
+        '404':
+          description: The session, the template or the document does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                transaction_not_found:
+                  summary: The session id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: transaction_not_found
+                      message: Transaction not found
+                      display_message: Transaction not found
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '410':
+          description: Reserved for a session that passed `expires_at` without being ended. Create a new
+            session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpiredSessionResponse'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+  /voice/v1/sessions/{session_id}/end:
+    post:
+      tags:
+      - Sessions
+      summary: End a session and start processing
+      description: 'Tells Vaarta that the recording is complete. Vaarta collects every audio file uploaded
+
+        to the session, orders them by the number in each file name, and starts processing.
+
+
+        Call it once, after the last upload has returned. The response lists the files Vaarta
+
+        found, so compare `audio_files_received` with the number you uploaded. Then poll
+
+        [Read a session](#sessions_session_get) for the result.'
+      operationId: sessions_session_end
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The session id returned by Create a session.
+        example: ses_abc123def456
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/EndSessionRequest'
+              - type: 'null'
+              title: Session Request
+            examples:
+              end:
+                summary: Three chunks were uploaded
+                value:
+                  audio_files_sent: 3
+      responses:
+        '202':
+          description: Processing has started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EndSessionResponse'
+              examples:
+                processing:
+                  summary: Three files found
+                  value:
+                    session_id: ses_abc123def456
+                    status: processing
+                    message: Session ended. Processing started.
+                    audio_files_received: 3
+                    audio_files:
+                    - s3://vaarta-audio/7171/ses_abc123def456/0.webm
+                    - s3://vaarta-audio/7171/ses_abc123def456/1.webm
+                    - s3://vaarta-audio/7171/ses_abc123def456/2.webm
+        '404':
+          description: No session with this id belongs to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                transaction_not_found:
+                  summary: The session id is unknown
+                  value:
+                    status: failed
+                    error:
+                      code: transaction_not_found
+                      message: Transaction not found
+                      display_message: Transaction not found
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '400':
+          description: The session cannot be ended in its present state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+  /voice/v1/sessions/{session_id}/process/template/{template_id}:
+    post:
+      tags:
+      - Templates
+      summary: Stream a saved document of a session again
+      description: 'Streams a document that Vaarta has already written for this session, as AG-UI events
+
+        sent as server-sent events. Use it to show a saved document in your own screen.
+
+
+        Pass the `document_id` from [Read a session](#sessions_session_get). The document
+
+        must belong to this session and to the template in the path.
+
+
+        To write a new document from the same recording, use
+
+        [Start a run](/docs/vaarta/v1/api/agent/endpoints/agent-write/01-agent-runs-start).
+
+        This call returns `401` when the document has no saved content to stream.
+
+
+        `ag-ui` is the only value `x-protocol` accepts, and it is the default.'
+      operationId: sessions_template_process
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+        description: The session id returned by Create a session.
+        example: ses_abc123def456
+      - name: template_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Template Id
+        description: The template to write the document for, from List the templates.
+        example: 7c2e1a54-9b3d-4e8f-a1c2-5d6e7f8a9b02
+      - name: document_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Document Id
+        description: The saved document to stream, from Read a session.
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      - name: x-protocol
+        in: header
+        required: false
+        description: How the result is delivered. Only `ag-ui` is accepted.
+        schema:
+          type: string
+          enum:
+          - ag-ui
+          default: ag-ui
+      - name: x-format
+        in: header
+        required: false
+        description: The output format. The value is checked and otherwise has no effect yet.
+        schema:
+          type: string
+          enum:
+          - html
+          - markdown
+          - json
+      responses:
+        '200':
+          description: A stream of AG-UI events.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          description: A header value is not supported, or the document belongs to another template.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                bad_request:
+                  summary: An unsupported x-protocol value
+                  value:
+                    status: failed
+                    error:
+                      code: bad_request
+                      message: 'unsupported x-protocol ''agent''; supported: [''ag-ui'']'
+                      display_message: 'unsupported x-protocol ''agent''; supported: [''ag-ui'']'
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '404':
+          description: The session or the document does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                resource_not_found:
+                  summary: The document is not part of this session
+                  value:
+                    status: failed
+                    error:
+                      code: resource_not_found
+                      message: document doc_9f2c41 not found
+                      display_message: document doc_9f2c41 not found
+                    txn_id: ses_abc123def456
+                    b_id: '7171'
+        '401':
+          description: The access token has expired, or the document has no saved content to stream.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+                no_saved_content:
+                  summary: The document has no saved content
+                  value:
+                    detail: JWT missing uuid claim
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+  /voice/v1/webhooks:
+    post:
+      tags:
+      - Webhooks
+      summary: Register a webhook
+      operationId: sessions_webhook_register
+      parameters:
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterWebhookRequest'
+            examples:
+              finished:
+                summary: Be told when processing finishes
+                value:
+                  url: https://emr.example.org/hooks/vaarta
+                  events:
+                  - session.completed
+                  - session.partial
+                  - session.failed
+                  secret: a-long-random-string
+      responses:
+        '201':
+          description: The webhook is registered. The secret is never returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+              examples:
+                registered:
+                  summary: A webhook for finished sessions
+                  value:
+                    webhook_id: wh_3f9a1c2e7b8d4e5f6a7b
+                    url: https://emr.example.org/hooks/vaarta
+                    events:
+                    - session.completed
+                    - session.partial
+                    - session.failed
+                    status: active
+                    created_at: '2026-12-04T10:15:00Z'
+        '400':
+          description: The address does not start with `https://`, or `events` is empty or names an unknown
+            event.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+              examples:
+                not_https:
+                  summary: The address is not HTTPS
+                  value:
+                    status: failed
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> url'': Value error, url must start with https://'
+                      display_message: 'Field ''body -> url'': Value error, url must start with https://'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+      description: 'Asks Vaarta to post to your HTTPS address when one of your sessions changes state.
+
+        A webhook belongs to the user whose token registered it, and fires only for that
+
+        user''s sessions.
+
+
+        Choose the events you want. `session.started` fires when a session is created,
+
+        `session.ended` when it is ended, and `session.completed`, `session.partial` or
+
+        `session.failed` when processing finishes. `session.expired` is accepted but not sent yet.
+
+
+        Each delivery is a `POST` with the body `{"event", "timestamp", "session_id"}`. It carries
+
+        no results: call [Read a session](#sessions_session_get) to fetch them. A delivery that
+
+        fails is tried again, up to five times, with a growing pause between tries.
+
+
+        Send a `secret` to have every delivery signed. The `X-MSA-Signature` header then reads
+
+        `t=<unix seconds>,v1=<hex>`, where `v1` is the HMAC-SHA256 of `<t>.<raw body>` keyed
+
+        with your secret. Compute it yourself and compare before you trust a delivery.'
+    get:
+      tags:
+      - Webhooks
+      summary: List your webhooks
+      operationId: sessions_webhook_list
+      parameters:
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      responses:
+        '200':
+          description: The webhooks of the signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhooksListResponse'
+              examples:
+                one:
+                  summary: One webhook
+                  value:
+                    webhooks:
+                    - webhook_id: wh_3f9a1c2e7b8d4e5f6a7b
+                      url: https://emr.example.org/hooks/vaarta
+                      events:
+                      - session.completed
+                      - session.partial
+                      - session.failed
+                      status: active
+                      created_at: '2026-12-04T10:15:00Z'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+      description: 'Returns every webhook the signed-in user has registered, with the events each one
+
+        receives. Secrets are never returned.'
+  /voice/v1/webhooks/{webhook_id}:
+    delete:
+      tags:
+      - Webhooks
+      summary: Delete a webhook
+      operationId: sessions_webhook_delete
+      parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Webhook Id
+        description: The webhook id returned by Register a webhook.
+        example: wh_3f9a1c2e7b8d4e5f6a7b
+      - name: MSA-Version
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional. The MedScribe Alliance protocol version the request is written for. A
+            version this deployment does not support is refused with 400 `unsupported_version`.
+          title: Msa-Version
+        description: Optional. The MedScribe Alliance protocol version the request is written for. A version
+          this deployment does not support is refused with 400 `unsupported_version`.
+      responses:
+        '204':
+          description: The webhook is deleted.
+        '404':
+          description: No webhook with this id belongs to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtocolError'
+              examples:
+                webhook_not_found:
+                  summary: The webhook id is unknown
+                  value:
+                    error:
+                      code: webhook_not_found
+                      message: Webhook 'wh_3f9a1c2e7b8d4e5f6a7b' does not exist
+                      details:
+                        webhook_id: wh_3f9a1c2e7b8d4e5f6a7b
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+      description: 'Stops deliveries to a webhook and removes it. Only the user who registered a webhook
+
+        can delete it.'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'The access token from sign-in, sent as `Authorization: Bearer <token>`.'
+  schemas:
+    AuthError:
+      type: object
+      description: The body the sign-in check returns before a request reaches a handler.
+      required:
+      - detail
+      properties:
+        detail:
+          type: string
+          enum:
+          - missing_token
+          - token_expired
+          - session_expired
+          - invalid_token
+    AuthMethod:
+      type: string
+      enum:
+      - oidc
+      - client_credentials
+      title: AuthMethod
+    AuthenticationConfig:
+      properties:
+        supported_methods:
+          items:
+            $ref: '#/components/schemas/AuthMethod'
+          type: array
+          title: Supported Methods
+          description: Sign-in methods this deployment serves; empty when no identity provider is configured
+          examples:
+          - - oidc
+            - client_credentials
+        oidc:
+          anyOf:
+          - $ref: '#/components/schemas/OIDCConfig'
+          - type: 'null'
+          description: OIDC configuration if OIDC is supported
+      type: object
+      required:
+      - supported_methods
+      title: AuthenticationConfig
+      description: Authentication methods and configuration
+    Capabilities:
+      properties:
+        audio_formats:
+          items:
+            type: string
+          type: array
+          title: Audio Formats
+          description: Supported audio MIME types
+          examples:
+          - - audio/webm;codecs=opus
+            - audio/wav
+            - audio/ogg
+        max_chunk_duration_seconds:
+          type: integer
+          title: Max Chunk Duration Seconds
+          description: Maximum audio chunk duration (≤20 recommended)
+          examples:
+          - 20
+        upload_methods:
+          items:
+            type: string
+          type: array
+          title: Upload Methods
+          description: Supported upload methods
+          examples:
+          - - chunked
+            - single
+            - stream
+        webhook_delivery:
+          type: boolean
+          title: Webhook Delivery
+          description: Whether webhook delivery is supported
+          default: true
+        client_sdk_delivery:
+          type: boolean
+          title: Client Sdk Delivery
+          description: Whether client SDK delivery is supported
+          default: true
+        storage_providers:
+          items:
+            type: string
+          type: array
+          title: Storage Providers
+          description: Cloud storage providers used for audio uploads. Clients should implement an uploader
+            per provider (e.g. aws, gcp). Currently only 'aws' is supported.
+          default:
+          - aws
+          examples:
+          - - aws
+      type: object
+      required:
+      - audio_formats
+      - max_chunk_duration_seconds
+      - upload_methods
+      title: Capabilities
+      description: Service capabilities and limits
+    CommunicationProtocol:
+      type: string
+      enum:
+      - websocket
+      - http
+      - rpc
+      title: CommunicationProtocol
+      description: Communication protocol enumeration
+    CreateSessionRequest:
+      properties:
+        session_id:
+          anyOf:
+          - type: string
+            maxLength: 32
+            minLength: 16
+          - type: 'null'
+          title: Session Id
+          description: Your own id for the session, 16 to 32 characters. Leave it out and Vaarta creates
+            one.
+          examples:
+          - ses_abc123def456
+        session_mode:
+          anyOf:
+          - $ref: '#/components/schemas/TransactionMode'
+          - type: 'null'
+          description: '`consultation` for a conversation between two people, `dictation` for one speaker.
+            Default `consultation`.'
+          default: consultation
+        templates:
+          items:
+            type: string
+          type: array
+          maxItems: 2
+          title: Templates
+          description: Up to two template ids from List the templates. Vaarta writes one document per
+            template.
+          examples:
+          - - soap
+            - medications
+        model:
+          anyOf:
+          - $ref: '#/components/schemas/ModelType'
+          - type: 'null'
+          description: The model id from the discovery document. Default `pro`.
+          default: pro
+        language_hint:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Language Hint
+          description: Optional. The languages spoken in the audio, as codes from `languages.supported`
+            in the discovery document. Leave it out to let the deployment's transcriber decide. A code
+            that is not recognised is ignored; if none of the codes you send is recognised, the call is
+            refused.
+          examples:
+          - - en
+            - hi
+        transcript_language:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transcript Language
+          description: The language to write the transcript in, as a code from the discovery document.
+          examples:
+          - en
+        upload_type:
+          $ref: '#/components/schemas/UploadType'
+          description: '`chunked` to upload a file every few seconds while recording, `single` to upload
+            one complete recording. `stream` is refused.'
+          default: single
+        communication_protocol:
+          anyOf:
+          - $ref: '#/components/schemas/CommunicationProtocol'
+          - type: 'null'
+          description: Ignored. Vaarta sets it from `upload_type`.
+        additional_data:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Additional Data
+          description: Your own data, returned unchanged when you read the session. Keep it under 4 KB.
+        session_details:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Session Details
+          description: Details of the patient or the meeting. Put your patient identifier in `oid` so
+            the session can be found by it.
+      type: object
+      title: CreateSessionRequest
+      description: 'Request model for creating a new session
+
+
+        POST /sessions'
+    CreateSessionResponse:
+      properties:
+        session_id:
+          type: string
+          maxLength: 32
+          minLength: 16
+          title: Session Id
+          description: The id to use in every later call for this session.
+          examples:
+          - ses_abc123def456
+        status:
+          $ref: '#/components/schemas/SessionStatus'
+          description: Always `created` in this response.
+          examples:
+          - created
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+          description: When the session was created, ISO 8601.
+          examples:
+          - '2025-01-19T10:30:00Z'
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+          description: The time by which to end the session, one hour after `created_at`.
+          examples:
+          - '2025-01-19T11:30:00Z'
+        upload_url:
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          title: Upload Url
+          description: Where to upload audio. A URL to append the file name to, or a presigned POST form
+            when you asked for `version=v2`.
+          examples:
+          - https://api.scribe.example.com/v1/sessions/ses_abc123def456/audio
+        storage_provider:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Storage Provider
+          description: '`aws` when `upload_url` is a presigned POST form, otherwise null.'
+          examples:
+          - aws
+        session_details:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Session Details
+          description: The `session_details` you sent.
+      type: object
+      required:
+      - session_id
+      - status
+      - created_at
+      - expires_at
+      - upload_url
+      title: CreateSessionResponse
+      description: 'Response model for session creation
+
+
+        POST /sessions → 201 Created'
+    DiscoveryResponse:
+      properties:
+        protocol:
+          type: string
+          title: Protocol
+          description: Protocol identifier (must be 'medscribealliance')
+          default: medscribealliance
+        protocol_version:
+          type: string
+          title: Protocol Version
+          description: Current protocol version
+          default: '0.1'
+        supported_versions:
+          items:
+            type: string
+          type: array
+          title: Supported Versions
+          description: All supported protocol versions
+          default:
+          - '0.1'
+        service:
+          $ref: '#/components/schemas/ServiceInfo'
+        endpoints:
+          $ref: '#/components/schemas/Endpoints'
+        authentication:
+          $ref: '#/components/schemas/AuthenticationConfig'
+        capabilities:
+          $ref: '#/components/schemas/Capabilities'
+        models:
+          items:
+            $ref: '#/components/schemas/ModelConfig'
+          type: array
+          title: Models
+          description: Available model configurations
+        languages:
+          $ref: '#/components/schemas/LanguageConfig'
+      type: object
+      required:
+      - service
+      - endpoints
+      - authentication
+      - capabilities
+      - models
+      - languages
+      title: DiscoveryResponse
+      description: 'Discovery document response
+
+
+        GET /.well-known/medscribealliance → 200 OK'
+    EndSessionRequest:
+      properties:
+        audio_files_sent:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Audio Files Sent
+          description: How many audio files you uploaded. Recorded so a missing file can be traced.
+      type: object
+      title: EndSessionRequest
+      description: "Request model for ending a session \nPOST /sessions/{id}/end"
+    EndSessionResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        status:
+          $ref: '#/components/schemas/SessionStatus'
+          description: Always `processing` in this response.
+        message:
+          type: string
+          title: Message
+          description: A sentence for a developer to read.
+          examples:
+          - Session ended. Processing started.
+        audio_files_received:
+          type: integer
+          minimum: 0.0
+          title: Audio Files Received
+          description: How many audio files Vaarta found for the session.
+        audio_files:
+          items:
+            type: string
+          type: array
+          title: Audio Files
+          description: The stored location of each file, in the order they will be processed.
+      type: object
+      required:
+      - session_id
+      - status
+      - message
+      - audio_files_received
+      - audio_files
+      title: EndSessionResponse
+      description: 'Response model for ending a session
+
+
+        POST /sessions/{id}/end → 202 Accepted'
+    Endpoints:
+      properties:
+        base_url:
+          type: string
+          title: Base Url
+          description: Base URL for API endpoints
+          examples:
+          - https://api.scribe.example.com/v1
+        webhooks_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Webhooks Url
+          description: Webhook registration endpoint
+        templates_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Templates Url
+          description: templates endpoint url
+      type: object
+      required:
+      - base_url
+      title: Endpoints
+      description: API endpoints configuration
+    ExpiredSessionResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        status:
+          $ref: '#/components/schemas/SessionStatus'
+          description: Session status (always 'expired')
+          default: expired
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        expired_at:
+          type: string
+          format: date-time
+          title: Expired At
+        message:
+          type: string
+          title: Message
+          description: Human-readable expiry reason
+          examples:
+          - Session expired before processing was initiated
+        audio_files_received:
+          type: integer
+          minimum: 0.0
+          title: Audio Files Received
+        audio_files:
+          items:
+            type: string
+          type: array
+          title: Audio Files
+        additional_data:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Additional Data
+        upload_url:
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Upload Url
+          description: URL/presigned form for uploading audio files to this session
+        templates:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Templates
+          description: Empty or partial extraction results
+        transcript:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transcript
+          description: Null or partial transcript
+        model_used:
+          anyOf:
+          - $ref: '#/components/schemas/ModelType'
+          - type: 'null'
+        language_detected:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Language Detected
+        audio_files_processed:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Audio Files Processed
+        session_details:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Session Details
+      type: object
+      required:
+      - session_id
+      - created_at
+      - expired_at
+      - message
+      - audio_files_received
+      - audio_files
+      title: ExpiredSessionResponse
+      description: 'Response model for expired session
+
+
+        GET /sessions/{id} → 410 Gone'
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    LanguageConfig:
+      properties:
+        supported:
+          items:
+            type: string
+          type: array
+          title: Supported
+          description: List of supported language codes (ISO 639-1, with BCP-47 regional variants where
+            applicable, e.g. en-IN, zh-CN). Matches the supported_languages exposed by the config API.
+          examples:
+          - - en
+            - en-IN
+            - hi
+            - ta
+            - te
+            - zh-CN
+            - es
+            - fr
+        auto_detection:
+          type: boolean
+          title: Auto Detection
+          description: Whether automatic language detection is supported
+          default: true
+      type: object
+      required:
+      - supported
+      title: LanguageConfig
+      description: Language support configuration
+    ModelConfig:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: Unique model identifier used in API calls
+          examples:
+          - pro
+          - lite
+        display_name:
+          type: string
+          title: Display Name
+          description: Human-readable name
+          examples:
+          - Professional
+          - Lite
+        languages:
+          items:
+            type: string
+          type: array
+          title: Languages
+          description: ISO 639-1 language codes supported
+          examples:
+          - - en
+            - hi
+            - ta
+            - te
+        max_session_duration_seconds:
+          type: integer
+          title: Max Session Duration Seconds
+          description: Maximum session length allowed
+          examples:
+          - 3600
+        response_speed:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Response Speed
+          description: 'Processing speed: fast, standard, or thorough'
+          default: standard
+        features:
+          anyOf:
+          - $ref: '#/components/schemas/ModelFeatures'
+          - type: 'null'
+          description: Feature availability flags
+      type: object
+      required:
+      - id
+      - display_name
+      - languages
+      - max_session_duration_seconds
+      title: ModelConfig
+      description: Model configuration and capabilities
+    ModelFeatures:
+      properties:
+        realtime_transcription:
+          type: boolean
+          title: Realtime Transcription
+          description: Live transcription during recording
+          default: false
+        speaker_diarization:
+          type: boolean
+          title: Speaker Diarization
+          description: Automatic speaker identification
+          default: false
+        custom_templates:
+          type: boolean
+          title: Custom Templates
+          description: Support for custom template creation
+          default: false
+      type: object
+      title: ModelFeatures
+      description: Model-specific features
+    ModelType:
+      type: string
+      enum:
+      - pro
+      - lite
+      title: ModelType
+      description: Model type enumeration
+    OIDCConfig:
+      properties:
+        issuer:
+          type: string
+          title: Issuer
+          description: OIDC issuer URL
+        authorization_endpoint:
+          type: string
+          title: Authorization Endpoint
+          description: Authorization endpoint
+        token_endpoint:
+          type: string
+          title: Token Endpoint
+          description: Token endpoint
+        scopes_supported:
+          items:
+            type: string
+          type: array
+          title: Scopes Supported
+          description: Supported OAuth scopes
+          default:
+          - openid
+          - profile
+      type: object
+      required:
+      - issuer
+      - authorization_endpoint
+      - token_endpoint
+      title: OIDCConfig
+      description: OIDC-specific configuration
+    PatchSessionRequest:
+      properties:
+        session_details:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Session Details
+          description: Replaces the details of the patient or the meeting. `oid` is your patient identifier.
+        user_status:
+          anyOf:
+          - $ref: '#/components/schemas/UserStatus'
+          - type: 'null'
+          description: The recording state as your client sees it. Most integrations leave it out.
+        processing_status:
+          anyOf:
+          - $ref: '#/components/schemas/ProcessingStatus'
+          - type: 'null'
+          description: Set by Vaarta. Leave it out.
+        additional_data:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Additional Data
+          description: Replaces your own pass-through data.
+        language_hint:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Language Hint
+          description: Replaces the languages spoken in the audio.
+        templates:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Templates
+          description: Replaces the templates to write documents for.
+        session_mode:
+          anyOf:
+          - $ref: '#/components/schemas/TransactionMode'
+          - type: 'null'
+          description: 'Session mode: consultation, dictation. Updatable only before the session is committed.'
+        model:
+          anyOf:
+          - $ref: '#/components/schemas/ModelType'
+          - type: 'null'
+          description: 'Model type: pro or lite. Updatable only before the session is committed.'
+      additionalProperties: false
+      type: object
+      title: PatchSessionRequest
+      description: 'Request model for PATCH /sessions/{session_id}.
+
+
+        Only allowed while user_status == ''init'' (gate enforced in route).
+
+        Unknown fields are rejected (extra=forbid) so clients can''t bypass the gate
+
+        by smuggling backend-only fields.'
+    PatchSessionResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        status:
+          type: string
+          title: Status
+          default: success
+        message:
+          type: string
+          title: Message
+          default: Session updated successfully
+      type: object
+      required:
+      - session_id
+      title: PatchSessionResponse
+      description: Response for PATCH /sessions/{session_id}.
+    ProcessingStatus:
+      type: string
+      enum:
+      - success
+      - in-progress
+      - system_failure
+      - request_failure
+      - cancelled
+      title: ProcessingStatus
+      description: The processing state Vaarta records for a session.
+    ProtocolError:
+      type: object
+      description: The error body the protocol routes write themselves.
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              description: Machine-readable code. Branch on this, never on the message.
+            message:
+              type: string
+              description: A sentence for a developer to read.
+            details:
+              type: object
+              description: Extra context, present on some codes only.
+    RegisterWebhookRequest:
+      properties:
+        url:
+          type: string
+          title: Url
+          description: The HTTPS address events are posted to.
+        events:
+          items:
+            $ref: '#/components/schemas/WebhookEvent'
+          type: array
+          minItems: 1
+          title: Events
+          description: The events to receive.
+        secret:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Secret
+          description: When set, each delivery carries an X-MSA-Signature made with it.
+      type: object
+      required:
+      - url
+      - events
+      title: RegisterWebhookRequest
+    ServiceError:
+      type: object
+      description: The error body of an error raised inside the service layer.
+      required:
+      - status
+      - error
+      properties:
+        status:
+          type: string
+          const: failed
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              description: Machine-readable code. Branch on this, never on the message.
+            message:
+              type: string
+            display_message:
+              type: string
+              description: The same sentence, safe to show to a user.
+        txn_id:
+          type: string
+          description: The session id the error belongs to, or an empty string.
+        b_id:
+          type: string
+          description: The business id of the caller, or an empty string.
+    ServiceInfo:
+      properties:
+        name:
+          type: string
+          title: Name
+          description: Human-readable service name
+          examples:
+          - Vaarta
+        documentation_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Documentation Url
+          description: Link to service documentation
+        support_email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Support Email
+          description: Support contact email
+      type: object
+      required:
+      - name
+      title: ServiceInfo
+      description: Service metadata
+    SessionCompletedResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        status:
+          $ref: '#/components/schemas/SessionStatus'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        completed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Completed At
+        model_used:
+          anyOf:
+          - $ref: '#/components/schemas/ModelType'
+          - type: 'null'
+        language_detected:
+          anyOf:
+          - type: string
+            maxLength: 2
+            minLength: 2
+          - type: 'null'
+          title: Language Detected
+          description: ISO 639-1 language code detected from audio
+        audio_files_received:
+          type: integer
+          minimum: 0.0
+          title: Audio Files Received
+        audio_files:
+          items:
+            type: string
+          type: array
+          title: Audio Files
+        additional_data:
+          additionalProperties: true
+          type: object
+          title: Additional Data
+        upload_url:
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Upload Url
+          description: URL/presigned form for uploading audio files to this session
+        templates:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Templates
+          description: One entry per document. Each entry is an object with a single key, the template
+            id, whose value holds the document `status`, `data` and `document_id`.
+        transcript:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transcript
+          description: Full transcript of audio conversation
+        session_details:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Session Details
+      type: object
+      required:
+      - session_id
+      - status
+      - created_at
+      - audio_files_received
+      - audio_files
+      title: SessionCompletedResponse
+      description: 'Response model for completed session
+
+
+        GET /sessions/{id} → 200 OK'
+    SessionPartialResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        status:
+          $ref: '#/components/schemas/SessionStatus'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        completed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Completed At
+        model_used:
+          anyOf:
+          - $ref: '#/components/schemas/ModelType'
+          - type: 'null'
+        language_detected:
+          anyOf:
+          - type: string
+            maxLength: 5
+            minLength: 2
+          - type: 'null'
+          title: Language Detected
+        audio_files_received:
+          type: integer
+          minimum: 0.0
+          title: Audio Files Received
+        audio_files_processed:
+          type: integer
+          minimum: 0.0
+          title: Audio Files Processed
+        audio_files:
+          items:
+            type: string
+          type: array
+          title: Audio Files
+        additional_data:
+          additionalProperties: true
+          type: object
+          title: Additional Data
+        upload_url:
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Upload Url
+          description: URL/presigned form for uploading audio files to this session
+        templates:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Templates
+          description: Template processing results, one entry per document keyed by template_id
+        transcript:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transcript
+        processing_errors:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Processing Errors
+          description: Non-fatal processing issues
+        session_details:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Session Details
+      type: object
+      required:
+      - session_id
+      - status
+      - created_at
+      - audio_files_received
+      - audio_files_processed
+      - audio_files
+      title: SessionPartialResponse
+      description: 'Response model for partially completed session
+
+
+        GET /sessions/{id} → 206 Partial Content'
+    SessionProcessingResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        status:
+          $ref: '#/components/schemas/SessionStatus'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+        audio_files_received:
+          type: integer
+          minimum: 0.0
+          title: Audio Files Received
+        audio_files:
+          items:
+            type: string
+          type: array
+          title: Audio Files
+        additional_data:
+          additionalProperties: true
+          type: object
+          title: Additional Data
+        upload_url:
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Upload Url
+          description: URL/presigned form for uploading audio files to this session
+        transcript:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transcript
+          description: Partial or complete transcript if available
+        session_details:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Session Details
+      type: object
+      required:
+      - session_id
+      - status
+      - created_at
+      - expires_at
+      - audio_files_received
+      - audio_files
+      title: SessionProcessingResponse
+      description: 'Response model for session in processing state
+
+
+        GET /sessions/{id} → 202 Accepted'
+    SessionStatus:
+      type: string
+      enum:
+      - created
+      - initialized
+      - recording
+      - processing
+      - completed
+      - partial
+      - failed
+      - expired
+      title: SessionStatus
+      description: Session status enumeration
+    TemplateInfo:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: Unique template identifier for API calls
+          examples:
+          - soap
+          - medications
+          - discharge_summary
+        name:
+          type: string
+          title: Name
+          description: Human-readable template name
+          examples:
+          - SOAP Note
+          - Medications List
+        description:
+          type: string
+          title: Description
+          description: Brief description of template purpose
+          examples:
+          - Standard Subjective, Objective, Assessment, Plan format
+      type: object
+      required:
+      - id
+      - name
+      - description
+      title: TemplateInfo
+      description: 'Template information for discovery
+
+
+        GET /templates response item'
+    TransactionMode:
+      type: string
+      enum:
+      - consultation
+      - dictation
+      - bdic_2025
+      title: TransactionMode
+    UploadType:
+      type: string
+      enum:
+      - chunked
+      - single
+      - stream
+      title: UploadType
+      description: Audio upload type enumeration
+    UserStatus:
+      type: string
+      enum:
+      - init
+      - recording_started
+      - commit
+      - stopped
+      - cancelled
+      title: UserStatus
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    Webhook:
+      properties:
+        webhook_id:
+          type: string
+          title: Webhook Id
+        url:
+          type: string
+          title: Url
+        events:
+          items:
+            $ref: '#/components/schemas/WebhookEvent'
+          type: array
+          title: Events
+        status:
+          type: string
+          title: Status
+        created_at:
+          type: string
+          title: Created At
+      type: object
+      required:
+      - webhook_id
+      - url
+      - events
+      - status
+      - created_at
+      title: Webhook
+    WebhookEvent:
+      type: string
+      enum:
+      - session.started
+      - session.ended
+      - session.completed
+      - session.partial
+      - session.failed
+      - session.expired
+      title: WebhookEvent
+    WebhooksListResponse:
+      properties:
+        webhooks:
+          items:
+            $ref: '#/components/schemas/Webhook'
+          type: array
+          title: Webhooks
+      type: object
+      required:
+      - webhooks
+      title: WebhooksListResponse
+    scribe__schemas__templates__TemplatesListResponse:
+      properties:
+        templates:
+          items:
+            $ref: '#/components/schemas/TemplateInfo'
+          type: array
+          title: Templates
+          description: List of available templates for authenticated user/EMR
+      type: object
+      required:
+      - templates
+      title: TemplatesListResponse
+      description: 'Response model for templates listing
+
+
+        GET /templates → 200 OK'

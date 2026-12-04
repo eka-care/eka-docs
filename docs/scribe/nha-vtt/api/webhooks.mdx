@@ -1,0 +1,118 @@
+---
+title: "Webhooks"
+description: "Be told when an Aarogya Vaarta session starts, ends or finishes processing, instead of polling for it."
+type: webhooks
+icon: "bell"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+Aarogya Vaarta can post to your server when one of your sessions changes state. A webhook tells you when to fetch the result. It does not carry the result.
+
+- Register an HTTPS address and the events you want with [Register a webhook](/api-sdk/scribe/nha-vtt/sessions/webhook-register).
+- Each delivery is a small JSON `POST`: the event, its time and the session id.
+- Fetch the transcript and documents with [Read a session](/api-sdk/scribe/nha-vtt/sessions/session-get) when `session.completed` or `session.partial` arrives.
+- Send a `secret`, and check the `X-MSA-Signature` header before you trust a delivery.
+- Polling still works. A webhook only saves you the waiting.
+
+## Check the deployment supports it
+
+Read the [discovery document](/api-sdk/scribe/nha-vtt/sessions/discovery-get). When `capabilities.webhook_delivery` is `true`, register at `endpoints.webhooks_url`. When it is `false` or missing, poll Read a session instead.
+
+## The events
+
+| Event | When it fires | What to do |
+| --- | --- | --- |
+| `session.started` | A session is created | Nothing, or record that it began |
+| `session.ended` | A session is ended and processing starts | Show that the note is on its way |
+| `session.completed` | Every document is ready | Read the session and show the note |
+| `session.partial` | Some documents are ready and others failed | Read the session and use what is ready |
+| `session.failed` | No document could be written | Read the session for the `errors` of each template |
+| `session.expired` | Accepted when you register, but not sent yet | Do not wait for it |
+
+A webhook belongs to the user whose token registered it. It fires only for that user's sessions.
+
+## What a delivery looks like
+
+```http
+POST /hooks/vaarta HTTP/1.1
+Content-Type: application/json
+X-MSA-Signature: t=1764843300,v1=5f0c3e...
+
+{"event":"session.completed","timestamp":"2026-12-04T10:15:00Z","session_id":"ses_abc123def456"}
+```
+
+`timestamp` is when the event happened. It stays the same if the delivery is tried again.
+
+## Verify the signature
+
+The header reads `t=<unix seconds>,v1=<hex>`. `v1` is the HMAC-SHA256 of `<t>.<raw body>`, keyed with your secret. Compute it over the raw bytes you received, before you parse the JSON.
+
+<Tabs>
+  <Tab title="Node.js">
+
+```javascript
+import crypto from "node:crypto";
+
+export function isFromVaarta(rawBody, header, secret) {
+  const parts = Object.fromEntries(header.split(",").map((p) => p.split("=")));
+  const expected = crypto
+    .createHmac("sha256", secret)
+    .update(`${parts.t}.${rawBody}`)
+    .digest("hex");
+  const fresh = Math.abs(Date.now() / 1000 - Number(parts.t)) < 300;
+  return fresh && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(parts.v1));
+}
+```
+
+  </Tab>
+  <Tab title="Python">
+
+```python
+import hashlib, hmac, time
+
+def is_from_vaarta(raw_body: bytes, header: str, secret: str) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    signed = f"{parts['t']}.".encode() + raw_body
+    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    fresh = abs(time.time() - int(parts["t"])) < 300
+    return fresh and hmac.compare_digest(expected, parts["v1"])
+```
+
+  </Tab>
+</Tabs>
+
+The five-minute window is a suggestion, not a Vaarta rule. It stops an old delivery from being replayed.
+
+## Delivery and retries
+
+| Behaviour | What Vaarta does |
+| --- | --- |
+| Success | Any `2xx` response within 30 seconds |
+| Failure | Any other response, or no response in 30 seconds |
+| Retries | Up to five more tries, after 2, 4, 8, 16 and 30 seconds |
+| Order | Not guaranteed. A retried delivery can arrive after a later event |
+| Duplicates | Possible after a retry. Treat `session_id` and `event` together as the key |
+
+Answer quickly and do the work afterwards. A slow handler that times out is sent the same event again.
+
+## How you know it worked
+
+Register a webhook for `session.ended`, then create and end a session. Your server receives one `POST` with that session id, and the signature checks out.
+
+## When it goes wrong
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `400` `BAD_REQUEST` on register | The address is not `https://`, or an event name is unknown | Use an HTTPS address and the event names above |
+| No deliveries arrive | The webhook belongs to a different user than the sessions | Register with the same user's token that creates the sessions |
+| The signature never matches | The body was parsed and re-serialised before hashing | Hash the raw bytes as received |
+| `404` `webhook_not_found` on delete | The id is wrong, or another user registered it | [List your webhooks](/api-sdk/scribe/nha-vtt/sessions/webhook-list) to find the right id |
+
+## Next steps
+
+- [Session lifecycle](/docs/scribe/nha-vtt/api/session-lifecycle) explains each state an event reports.
+- [Register a webhook](/api-sdk/scribe/nha-vtt/sessions/webhook-register) has the full request and response.

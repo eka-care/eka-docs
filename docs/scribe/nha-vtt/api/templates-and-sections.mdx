@@ -1,0 +1,62 @@
+---
+title: "Templates and sections"
+description: "How an Aarogya Vaarta template is built from instructions and reusable sections, who owns it, and how to write one that produces the note you want."
+type: guide
+icon: "file-lines"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+A template is the brief Aarogya Vaarta follows when it writes a document. It has a title, a set of instructions, and optionally a list of reusable sections. One document is written for each template a session names.
+
+## Two ways to describe a template
+
+| | Instructions in `desc` | Reusable sections in `section_ids` |
+| --- | --- | --- |
+| What you write | One block of text for the whole document | One section per heading, created once |
+| Best for | A template used on its own | Headings shared across several templates |
+| How the default templates are built | This way | Not used |
+| Created with | [Create a template](/api-sdk/scribe/nha-vtt/templates/template-create) | [Create a section](/api-sdk/scribe/nha-vtt/templates/section-create), then Create a template |
+
+A section is a reusable part: a heading, guidance, a format and an example. The two can be combined. A template can carry instructions and name sections.
+
+## Writing instructions
+
+State what the document is, then list the sections in the order you want them. For each section give its name, the form it takes, and what belongs in it.
+
+```text
+Write a follow-up note for a cardiology outpatient visit. Include only sections that have data.
+Sections, in order:
+Symptoms, narrative: what the patient reports, with duration.
+Examination, list: findings the doctor states.
+ECG findings, list: rhythm, rate, axis, abnormalities.
+Plan, list: medication changes, tests ordered, next review.
+```
+
+Say what to leave out as well as what to include. In medical mode, name a clinical kind where you want structured rows. See [Modes](/docs/scribe/nha-vtt/api/modes).
+
+## Drafting from an example
+
+[Draft a template from an example](/api-sdk/scribe/nha-vtt/templates/draft-create) reads a sample document and returns a title and instructions. Nothing is saved. Show the draft to the user, then create the template with `template_instructions` as `desc`.
+
+## Who owns what
+
+| | Default | Of the business |
+| --- | --- | --- |
+| Marked by | `default` true | `default` false |
+| Seen by | Every business | Every user of the business |
+| Can be changed or deleted | No | Yes, by a user of the business |
+
+Deleting a template removes it from the lists and from every favourites list. Sessions already processed keep their documents.
+
+## How you know it worked
+
+The new template appears in [List templates with their instructions](/api-sdk/scribe/nha-vtt/templates/template-list) with `default` false. A session created with its id returns a document for it.
+
+## Next steps
+
+- [Templates](/api-sdk/scribe/nha-vtt/templates/overview) lists the calls.
+- [Record your first note](/docs/scribe/nha-vtt/api/first-note) uses a template id in a session.

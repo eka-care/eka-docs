@@ -1,0 +1,1202 @@
+openapi: 3.1.1
+info:
+  x-portal:
+    module: templates
+    label: Templates
+    position: 4
+    icon: layout
+  title: Vaarta Templates
+  summary: Create and manage the templates that decide the shape of each document Vaarta writes.
+  description: 'A template tells Vaarta what document to write from a conversation. These calls list
+
+    the templates and sections a business can use, create its own, and draft a template
+
+    from an example document.'
+  version: '1'
+  contact:
+    name: National Health Authority India
+  x-abdm-gateway: vaarta
+  x-abdm-module: templates
+  x-abdm-phase: 1
+  x-abdm-roles:
+  - emr
+servers:
+- url: https://{vaarta_host}
+  description: The Vaarta deployment you integrate with. Your administrator gives you the host.
+  variables:
+    vaarta_host:
+      default: vaarta.example.org
+tags:
+- name: Templates
+- name: Sections
+- name: Drafting
+security:
+- bearerAuth: []
+paths:
+  /voice/api/v1/template:
+    get:
+      tags:
+      - Templates
+      summary: List templates with their instructions
+      description: 'Returns every template the business can use, with its instructions and sections. The
+
+        templates of the business come first, then the default templates.
+
+
+        Use it to show a template picker or to find a template to change. Pass an `id` from
+
+        this list in `templates` when you create a session.'
+      operationId: templates_template_list
+      responses:
+        '200':
+          description: The templates.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/scribe__schemas__template_schema__TemplatesListResponse'
+              examples:
+                templates:
+                  summary: One template of the business and one default
+                  value:
+                    items:
+                    - id: 1f4e8a70-6c2b-4d95-a3e1-8b7c6d5e4f30
+                      title: Cardiology follow-up
+                      desc: 'Write a follow-up note. Sections in order: Symptoms, Examination, ECG findings,
+                        Plan.'
+                      section_ids: []
+                      default: false
+                      is_favorite: true
+                    - id: 3b6f6d9e-0d7a-4a3c-9c6f-4a1e2f7c8d01
+                      title: Clinical Notes
+                      desc: Convert the consultation into a structured clinical note. Include only sections
+                        that have data.
+                      section_ids: []
+                      default: true
+                      is_favorite: false
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: The server failed
+                  value:
+                    error:
+                      code: INTERNAL_SERVER_ERROR
+                      message: An unexpected error occurred
+    post:
+      tags:
+      - Templates
+      summary: Create a template
+      description: 'Creates a template for the business. Every user of the business can then choose it.
+
+
+        Put the instructions for the document in `desc`: name the sections in order and say
+
+        what each should contain. You can also include reusable sections by id in
+
+        `section_ids`. Every id must be in [List sections](#templates_section_list).
+
+
+        The response carries `template_id`. Pass it in `templates` when you create a session.'
+      operationId: templates_template_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateCreate'
+            examples:
+              template:
+                summary: A template written as instructions
+                value:
+                  title: Cardiology follow-up
+                  desc: 'Write a follow-up note. Sections in order: Symptoms, Examination, ECG findings,
+                    Plan.'
+                  section_ids: []
+        required: true
+      responses:
+        '201':
+          description: The template is created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateCreateResponse'
+              examples:
+                created:
+                  summary: The new template
+                  value:
+                    msg: created successfully
+                    template_id: 1f4e8a70-6c2b-4d95-a3e1-8b7c6d5e4f30
+        '400':
+          description: A field failed validation, or a section id is not one the business can use.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                BAD_REQUEST:
+                  summary: A section id is not in the list
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Sections not found or not accessible: [''8d2c5b19-0000-0000-0000-000000000000'']'
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: The server failed
+                  value:
+                    error:
+                      code: INTERNAL_SERVER_ERROR
+                      message: An unexpected error occurred
+  /voice/api/v1/template/section:
+    get:
+      tags:
+      - Sections
+      summary: List sections
+      description: 'Returns every section the business can use. The sections of the business come first,
+
+        then the default sections.
+
+
+        A section is a reusable part of a template, such as Symptoms or Plan. Pass an `id`
+
+        from this list in `section_ids` when you create or change a template.'
+      operationId: templates_section_list
+      responses:
+        '200':
+          description: The sections.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionsListResponse'
+              examples:
+                sections:
+                  summary: One section of the business
+                  value:
+                    items:
+                    - id: 8d2c5b19-4e7a-4f63-9b08-1a2c3d4e5f67
+                      title: ECG findings
+                      desc: Rhythm, rate, axis and any abnormality the doctor reads out.
+                      format: B
+                      example: '- Sinus rhythm, 72 per minute'
+                      default: false
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: The server failed
+                  value:
+                    error:
+                      code: INTERNAL_SERVER_ERROR
+                      message: An unexpected error occurred
+    post:
+      tags:
+      - Sections
+      summary: Create a section
+      description: 'Creates a section that the templates of the business can include.
+
+
+        Give the heading, the guidance for what belongs under it, and the format: `P` for a
+
+        paragraph or `B` for bullet points. The response carries `section_id`.'
+      operationId: templates_section_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SectionCreate'
+            examples:
+              section:
+                summary: A bulleted section
+                value:
+                  title: ECG findings
+                  desc: Rhythm, rate, axis and any abnormality the doctor reads out.
+                  format: B
+                  example: '- Sinus rhythm, 72 per minute'
+        required: true
+      responses:
+        '201':
+          description: The section is created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionCreateResponse'
+              examples:
+                created:
+                  summary: The new section
+                  value:
+                    msg: created successfully
+                    section_id: 8d2c5b19-4e7a-4f63-9b08-1a2c3d4e5f67
+        '400':
+          description: A field failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                BAD_REQUEST:
+                  summary: The request was refused, here because the format is not P or B
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: 'Field ''body -> format'': Input should be ''P'' or ''B'''
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: The server failed
+                  value:
+                    error:
+                      code: INTERNAL_SERVER_ERROR
+                      message: An unexpected error occurred
+  /voice/api/v1/template/section/{section_id}:
+    patch:
+      tags:
+      - Sections
+      summary: Change a section
+      description: 'Changes a section of the business. Send only the fields to change.
+
+
+        A default section cannot be changed. To vary one, create a section of your own with
+
+        the wording you want and use its id instead.'
+      operationId: templates_section_update
+      parameters:
+      - name: section_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Section Id
+        description: The id of the section, from List sections.
+        example: 8d2c5b19-4e7a-4f63-9b08-1a2c3d4e5f67
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SectionUpdate'
+            examples:
+              change:
+                summary: Switch the section to a paragraph
+                value:
+                  format: P
+      responses:
+        '200':
+          description: The section is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionUpdateResponse'
+              examples:
+                updated:
+                  summary: The change is saved
+                  value:
+                    msg: updated successfully
+                    section_id: 8d2c5b19-4e7a-4f63-9b08-1a2c3d4e5f67
+                    action: updated
+        '400':
+          description: The section does not exist, is a default section, or belongs to another business.
+            Read `message` for which.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                BAD_REQUEST:
+                  summary: The section is a default section
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Default Section not editable
+                not_found:
+                  summary: The section does not exist
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Section not found
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: The server failed
+                  value:
+                    error:
+                      code: INTERNAL_SERVER_ERROR
+                      message: An unexpected error occurred
+    delete:
+      tags:
+      - Sections
+      summary: Delete a section
+      description: 'Removes a section of the business from use. It no longer appears in List sections
+        and
+
+        cannot be added to a template.
+
+
+        A default section cannot be deleted. Deleting a section a second time is refused.'
+      operationId: templates_section_delete
+      parameters:
+      - name: section_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Section Id
+        description: The id of the section, from List sections.
+        example: 8d2c5b19-4e7a-4f63-9b08-1a2c3d4e5f67
+      responses:
+        '200':
+          description: The section is deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              examples:
+                deleted:
+                  summary: The section is removed from use
+                  value:
+                    msg: Section archived successfully
+        '400':
+          description: The section does not exist, is already deleted, or does not belong to the business.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                BAD_REQUEST:
+                  summary: The section does not exist or is already deleted
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Section not found or already archived
+                not_owned:
+                  summary: The section belongs to another business or is a default
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Cannot delete section - not owned by your workspace
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: The server failed
+                  value:
+                    error:
+                      code: INTERNAL_SERVER_ERROR
+                      message: An unexpected error occurred
+  /voice/api/v1/template/ai-create-template:
+    post:
+      tags:
+      - Drafting
+      summary: Draft a template from an example
+      operationId: templates_draft_create
+      responses:
+        '200':
+          description: The draft template.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiCreateTemplateResponse'
+              examples:
+                draft:
+                  summary: A draft to show the user
+                  value:
+                    title: Cardiology follow-up
+                    desc: Follow-up note for a cardiology outpatient visit.
+                    template_instructions: 'Write a follow-up note.
+
+
+                      Sections in order:
+
+                      - Symptoms
+
+                      - Examination
+
+                      - ECG findings
+
+                      - Plan'
+        '400':
+          description: No input was given, or the content type is not JSON or a form.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                BAD_REQUEST:
+                  summary: No content, file or instruction was sent
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Provide at least one of `content` (pasted/extracted text), `file_base64`
+                        (an image/PDF upload), or `instruction`.
+                content_type:
+                  summary: The content type is not supported
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Content-Type must be application/json or multipart/form-data.
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: The server failed
+                  value:
+                    error:
+                      code: INTERNAL_SERVER_ERROR
+                      message: An unexpected error occurred
+      description: 'Reads an example document, or a sentence describing what you want, and returns a draft
+
+        template. Nothing is saved.
+
+
+        Send JSON, or `multipart/form-data` with the document in a `file` field. Give at least
+
+        one of `content`, a file and `instruction`.
+
+
+        Show the draft to the user to edit. Then call
+
+        [Create a template](#templates_template_create) with `template_instructions` as `desc`.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiCreateTemplateRequest'
+            examples:
+              instruction:
+                summary: A sentence describing the template
+                value:
+                  instruction: A cardiology follow-up note with symptoms, examination, ECG findings and
+                    plan.
+  /voice/api/v1/template/{template_id}:
+    patch:
+      tags:
+      - Templates
+      summary: Change a template
+      description: 'Changes a template of the business. Send only the fields to change. `section_ids`
+
+        replaces the whole list.
+
+
+        A default template cannot be changed. To vary one, create a template of your own.
+
+        Sessions already processed keep the documents they have.'
+      operationId: templates_template_update
+      parameters:
+      - name: template_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Template Id
+        description: The id of the template, from List templates.
+        example: 1f4e8a70-6c2b-4d95-a3e1-8b7c6d5e4f30
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateUpdate'
+            examples:
+              rename:
+                summary: Rename the template
+                value:
+                  title: Cardiology review
+      responses:
+        '200':
+          description: The template is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              examples:
+                updated:
+                  summary: The change is saved
+                  value:
+                    msg: updated successfully
+        '400':
+          description: The template does not exist, is not one the business owns, or names a section it
+            cannot use.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                BAD_REQUEST:
+                  summary: The template is a default or belongs to another business
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Template not editable
+                not_found:
+                  summary: The template does not exist
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Template not found
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: The server failed
+                  value:
+                    error:
+                      code: INTERNAL_SERVER_ERROR
+                      message: An unexpected error occurred
+    delete:
+      tags:
+      - Templates
+      summary: Delete a template
+      description: 'Removes a template of the business from use. It no longer appears in List templates
+
+        and is taken out of every favourites list.
+
+
+        A default template cannot be deleted. Deleting a template a second time is refused.'
+      operationId: templates_template_delete
+      parameters:
+      - name: template_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Template Id
+        description: The id of the template, from List templates.
+        example: 1f4e8a70-6c2b-4d95-a3e1-8b7c6d5e4f30
+      responses:
+        '200':
+          description: The template is deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              examples:
+                deleted:
+                  summary: The template is removed from use
+                  value:
+                    msg: Template archived successfully
+        '400':
+          description: The template does not exist, is already deleted, or is not one the business owns.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                BAD_REQUEST:
+                  summary: The template does not exist or is already deleted
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Template not found or already archived
+                not_owned:
+                  summary: The template is a default or belongs to another business
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Template not editable
+        '401':
+          description: The access token has expired. Refresh it and send the request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                token_expired:
+                  summary: The bearer token has expired
+                  value:
+                    detail: token_expired
+        '403':
+          description: The request carried no access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+              examples:
+                missing_token:
+                  summary: No token was sent
+                  value:
+                    detail: missing_token
+        '500':
+          description: The request could not be completed. Send it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateError'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: The server failed
+                  value:
+                    error:
+                      code: INTERNAL_SERVER_ERROR
+                      message: An unexpected error occurred
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'The access token from sign-in, sent as `Authorization: Bearer <token>`.'
+  schemas:
+    AiCreateTemplateRequest:
+      type: object
+      description: The material to draft a template from. Send at least one of `content`, `file_base64`
+        and `instruction`.
+      properties:
+        content:
+          type:
+          - string
+          - 'null'
+          description: The text of an example document, pasted in.
+        instruction:
+          type:
+          - string
+          - 'null'
+          description: What you want the template to produce, in a sentence.
+        file_base64:
+          type:
+          - string
+          - 'null'
+          description: An example document as base64. PDF, image, DOCX, RTF, TXT, CSV, Markdown and JSON
+            are read.
+        media_type:
+          type:
+          - string
+          - 'null'
+          description: The MIME type of the file, for example `application/pdf`.
+        file_name:
+          type:
+          - string
+          - 'null'
+          description: The original name of the file.
+    AiCreateTemplateResponse:
+      properties:
+        title:
+          type: string
+          title: Title
+          description: A suggested name.
+        desc:
+          type: string
+          title: Desc
+          description: A one line summary of the template.
+        template_instructions:
+          type: string
+          title: Template Instructions
+          description: The instructions for the document, as Markdown. Send this as `desc` when you create
+            the template.
+      type: object
+      required:
+      - title
+      - desc
+      - template_instructions
+      title: AiCreateTemplateResponse
+      description: A draft template. Nothing is saved until you create a template from it.
+    AuthError:
+      type: object
+      description: The body the sign-in check returns before a request reaches a handler.
+      required:
+      - detail
+      properties:
+        detail:
+          type: string
+          enum:
+          - missing_token
+          - token_expired
+          - session_expired
+          - invalid_token
+    FormatEnum:
+      type: string
+      enum:
+      - P
+      - B
+      title: FormatEnum
+    MessageResponse:
+      properties:
+        msg:
+          type: string
+          title: Msg
+          description: A sentence for a developer to read.
+      type: object
+      required:
+      - msg
+      title: MessageResponse
+    SectionCreate:
+      properties:
+        title:
+          type: string
+          title: Title
+          description: The heading of the section, as it appears in the document.
+        desc:
+          type: string
+          title: Desc
+          default: ''
+          description: What the section should contain, written as guidance.
+        format:
+          $ref: '#/components/schemas/FormatEnum'
+          description: '`P` to write the section as a paragraph, `B` as bullet points.'
+        example:
+          type: string
+          title: Example
+          default: ''
+          description: A sample of the section, to show the style you want.
+      type: object
+      required:
+      - title
+      - format
+      title: SectionCreate
+    SectionCreateResponse:
+      properties:
+        msg:
+          type: string
+          title: Msg
+          description: A sentence for a developer to read.
+        section_id:
+          type: string
+          title: Section Id
+          description: The id of the new section.
+      type: object
+      required:
+      - msg
+      - section_id
+      title: SectionCreateResponse
+    SectionResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: The id to use in `section_ids`.
+        title:
+          type: string
+          title: Title
+          description: The heading of the section.
+        desc:
+          type: string
+          title: Desc
+          description: What the section should contain.
+        format:
+          type: string
+          title: Format
+          description: '`P` for a paragraph, `B` for bullet points.'
+        example:
+          type: string
+          title: Example
+          description: A sample of the section.
+        default:
+          type: boolean
+          title: Default
+          description: True for a section every business can use. A default section cannot be changed
+            or deleted.
+      type: object
+      required:
+      - id
+      - title
+      - desc
+      - format
+      - example
+      - default
+      title: SectionResponse
+    SectionUpdate:
+      properties:
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+          description: The new heading.
+        desc:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Desc
+          description: The new guidance.
+        format:
+          anyOf:
+          - $ref: '#/components/schemas/FormatEnum'
+          - type: 'null'
+          description: '`P` for a paragraph, `B` for bullet points.'
+        example:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Example
+          description: The new sample.
+      type: object
+      title: SectionUpdate
+    SectionUpdateResponse:
+      properties:
+        msg:
+          type: string
+          title: Msg
+          description: A sentence for a developer to read.
+        section_id:
+          type: string
+          title: Section Id
+          description: The id of the section that was changed.
+        action:
+          type: string
+          title: Action
+          description: Always `updated`.
+      type: object
+      required:
+      - msg
+      - section_id
+      - action
+      title: SectionUpdateResponse
+    SectionsListResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/SectionResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: SectionsListResponse
+    TemplateCreate:
+      properties:
+        title:
+          type: string
+          title: Title
+          description: The name of the template, shown to the user.
+        desc:
+          type: string
+          title: Desc
+          default: ''
+          description: The instructions for the document. Name the sections in order and say what each
+            should contain.
+        section_ids:
+          items:
+            type: string
+          type: array
+          title: Section Ids
+          description: Ids of sections to include, from List the sections. Send an empty list when `desc`
+            carries the whole template.
+        type:
+          type: string
+          title: Type
+          default: ''
+          description: Leave it out. A template of type `integration` is left out of List the templates.
+      type: object
+      required:
+      - title
+      - section_ids
+      title: TemplateCreate
+    TemplateCreateResponse:
+      properties:
+        msg:
+          type: string
+          title: Msg
+          description: A sentence for a developer to read.
+        template_id:
+          type: string
+          title: Template Id
+          description: The id of the new template.
+      type: object
+      required:
+      - msg
+      - template_id
+      title: TemplateCreateResponse
+    TemplateError:
+      type: object
+      description: The error body of every template call.
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              enum:
+              - BAD_REQUEST
+              - INTERNAL_SERVER_ERROR
+              description: '`BAD_REQUEST` for every refusal, `INTERNAL_SERVER_ERROR` for a failure on
+                the server.'
+            message:
+              type: string
+              description: The reason. This is the only place the cause of a `BAD_REQUEST` is stated.
+    TemplateResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: The id to pass in `templates` when you create a session.
+        title:
+          type: string
+          title: Title
+          description: The name of the template.
+        desc:
+          type: string
+          title: Desc
+          description: The instructions for the document.
+        section_ids:
+          items:
+            type: string
+          type: array
+          title: Section Ids
+          description: The sections the template includes.
+        default:
+          type: boolean
+          title: Default
+          description: True for a template every business can use. A default template cannot be changed
+            or deleted.
+        is_favorite:
+          type: boolean
+          title: Is Favorite
+          description: True when the user or the business has marked the template as a favourite.
+      type: object
+      required:
+      - id
+      - title
+      - desc
+      - section_ids
+      - default
+      - is_favorite
+      title: TemplateResponse
+    TemplateUpdate:
+      properties:
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+          description: The new name.
+        desc:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Desc
+          description: The new instructions.
+        section_ids:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Section Ids
+          description: The new list of sections. It replaces the old list.
+      type: object
+      title: TemplateUpdate
+    scribe__schemas__template_schema__TemplatesListResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/TemplateResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: TemplatesListResponse

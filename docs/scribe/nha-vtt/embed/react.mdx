@@ -1,0 +1,241 @@
+---
+title: "Add Vaarta to a React EMR"
+sidebarTitle: "React EMR"
+description: "Load the embed script, wrap it in a hook, add a Start session button, and receive the published note in a React EMR."
+type: guide
+icon: "react"
+keywords: ["Aarogya Vaarta", "Vaarta", "NHA"]
+---
+
+import VaartaNotice from '/snippets/nha-vtt/product-notice.mdx';
+
+<VaartaNotice />
+
+Add a button to your React EMR that opens Aarogya Vaarta for the patient on screen and files the note when the doctor publishes it.
+
+## In short
+
+- Load `/scribe-embed.js` from your Vaarta host once, when your app starts.
+- Create one client per mounted component, and destroy it on unmount.
+- Call `createSession` directly inside the click handler, with nothing awaited before it.
+- Store the `session_id` from `onAck`, and send the links from `onPublish` to your server.
+
+## Prerequisites
+
+- Your app is served over `http` or `https`.
+- The host of your Vaarta deployment. The code below uses `https://vaarta.example.org`.
+- Pop-ups allowed for your app's domain.
+- Your facility's HFR ID, `IN` followed by digits. Every request must carry it.
+- A template id, if you want to set the note format. See [List the templates](/api-sdk/scribe/nha-vtt/sessions/templates-list).
+
+## 1. Load the script
+
+Load the script before the button can be clicked. Loading it inside the click handler makes the browser block the window.
+
+```tsx
+// useVaartaScript.ts
+import { useEffect, useState } from 'react';
+
+export function useVaartaScript(vaartaOrigin: string) {
+  const [ready, setReady] = useState(() => Boolean(window.EkaScribe));
+
+  useEffect(() => {
+    if (window.EkaScribe) return;
+    const tag = document.createElement('script');
+    tag.src = `${vaartaOrigin}/scribe-embed.js`;
+    tag.onload = () => setReady(true);
+    document.head.appendChild(tag);
+  }, [vaartaOrigin]);
+
+  return ready;
+}
+```
+
+The script adds one global, `window.EkaScribe`.
+
+## 2. Declare the types
+
+The script carries no type declarations. Add them once.
+
+```ts
+// vaarta-embed.d.ts
+interface VaartaDocument {
+  document_id: string;
+  document_name: string;
+  template_id: string;
+  document_type: string;
+  type: string;
+  status: string;
+  errors: unknown[];
+  warnings: unknown[];
+  presigned_url: string | null;
+  fhir_url: string | null;
+}
+
+interface VaartaSessionRequest {
+  session_id?: string;
+  templates?: string[];
+  language_hint?: string[];
+  patient_details?: {
+    oid?: string;
+    name?: string;
+    age?: string;
+    gender?: string;
+    mobile?: number;
+  };
+  additional_data: { hfr_id: string; [key: string]: unknown };
+
+  onAck?: (x: { session_id: string }) => void;
+  onStatus?: (x: { session_id: string; phase: string }) => void;
+  onPublish?: (x: { session_id: string; documents: VaartaDocument[] }) => void;
+  onError?: (e: { code: string; message: string }) => void;
+  onClose?: () => void;
+}
+
+interface VaartaClient {
+  createSession(req: VaartaSessionRequest): { handoff_id: string; request_id: string } | null;
+  destroy(): void;
+}
+
+interface Window {
+  EkaScribe: {
+    init(options?: { scribeOrigin?: string }): VaartaClient;
+    createSession(req: VaartaSessionRequest): { handoff_id: string; request_id: string } | null;
+    destroy(): void;
+  };
+}
+```
+
+## 3. Wrap the client in a hook
+
+One client per mounted component keeps message listeners from piling up. Destroying it on unmount also makes the double mount of React strict mode harmless.
+
+```tsx
+// useVaartaSession.ts
+import { useCallback, useEffect, useRef } from 'react';
+
+const VAARTA_ORIGIN = 'https://vaarta.example.org';
+
+export function useVaartaSession(handlers: {
+  onAck?: (sessionId: string) => void;
+  onStatus?: (phase: string) => void;
+  onPublish?: (sessionId: string, documents: VaartaDocument[]) => void;
+  onError?: (code: string, message: string) => void;
+}) {
+  const clientRef = useRef<VaartaClient | null>(null);
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+
+  useEffect(() => {
+    clientRef.current = window.EkaScribe.init({ scribeOrigin: VAARTA_ORIGIN });
+    return () => {
+      clientRef.current?.destroy();
+      clientRef.current = null;
+    };
+  }, []);
+
+  const startSession = useCallback((request: VaartaSessionRequest) => {
+    clientRef.current?.createSession({
+      ...request,
+      onAck: ({ session_id }) => handlersRef.current.onAck?.(session_id),
+      onStatus: ({ phase }) => handlersRef.current.onStatus?.(phase),
+      onPublish: ({ session_id, documents }) =>
+        handlersRef.current.onPublish?.(session_id, documents),
+      onError: ({ code, message }) => handlersRef.current.onError?.(code, message),
+    });
+  }, []);
+
+  return { startSession };
+}
+```
+
+## 4. Add the button
+
+Call `startSession` directly in `onClick`. Gather the patient and appointment before the button renders. Anything awaited between the click and the call makes the browser block the window.
+
+```tsx
+function StartVaartaButton({ appointment }: { appointment: Appointment }) {
+  const ready = useVaartaScript(VAARTA_ORIGIN);
+  const { startSession } = useVaartaSession({
+    onAck: (sessionId) => saveSessionId(appointment.id, sessionId),
+    onStatus: (phase) => setBadge(appointment.id, phase),
+    onPublish: (sessionId, documents) => sendToServer(appointment.id, sessionId, documents),
+    onError: (code, message) => showError(message),
+  });
+
+  return (
+    <button
+      disabled={!ready}
+      onClick={() =>
+        startSession({
+          templates: [appointment.templateId],
+          language_hint: ['en'],
+          patient_details: {
+            oid: appointment.patientId,
+            name: appointment.patientName,
+            age: String(appointment.patientAge),
+            gender: appointment.patientGender,
+          },
+          additional_data: {
+            hfr_id: appointment.facilityHfrId,
+            title: `${appointment.patientName}, ${appointment.visitType}`,
+            emr_appointment_id: appointment.id,
+          },
+        })
+      }
+    >
+      Start Vaarta session
+    </button>
+  );
+}
+```
+
+<Warning>
+Do not put Vaarta in an iframe. It opens as its own window by design.
+</Warning>
+
+## 5. Store the session id
+
+`onAck` fires once, when Vaarta has created the session. Save `session_id` against the appointment at that moment. It is how you match the published note to the visit.
+
+## 6. Receive the note
+
+`onPublish` fires when the doctor clicks Publish. Send the documents to your server, and fetch the links there.
+
+```ts
+async function sendToServer(appointmentId: string, sessionId: string, documents: VaartaDocument[]) {
+  await fetch('/api/vaarta/notes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ appointmentId, sessionId, documents }),
+  });
+}
+```
+
+On your server, fetch `fhir_url` or `presigned_url` of each document at once and store the content. The links expire.
+
+If the doctor may close your page before publishing, send `additional_data.callback_url` as well. Vaarta then sends the browser to that URL on publish and does not call `onPublish`. See [the callback URL](/docs/scribe/nha-vtt/embed/events#callback-url).
+
+## What you see when it works
+
+1. The click opens a Vaarta window, with your title already filled in.
+2. `onAck` fires with a `session_id`.
+3. `onStatus` reports `recording`, then `processing`, then `output`.
+4. After Publish, `onPublish` fires with one document, and your server stores the note.
+
+## When it goes wrong
+
+| You see | Cause | Do this |
+| --- | --- | --- |
+| `popup_blocked` | The call was not made directly in the click, or pop-ups are blocked | Remove any `await` before `createSession`, or ask the user to allow pop-ups |
+| `unsupported_origin` | The page is open as a file | Serve the page over `http` or `https` |
+| `facility_not_authorised` | `additional_data.hfr_id` is missing or not `IN` followed by digits | Send your facility's HFR ID with every request |
+| `session_in_progress` | Vaarta is already recording another session | Show the message. The doctor finishes that session first |
+| `session_awaiting_publish` | An earlier note has not been published | Show the message. The doctor publishes it first |
+| No `onAck`, and no error | The doctor has not [signed in to Vaarta](/docs/scribe/nha-vtt/api/authentication) yet | Wait. The session is created as soon as they sign in |
+| `window.EkaScribe` is undefined | The script has not loaded | Keep the button disabled until the hook returns `true` |
+
+## Next steps
+
+- [Embed fields, events and errors](/docs/scribe/nha-vtt/embed/events) lists every field, event and error code.
+- [EMR embed test cases](/docs/scribe/nha-vtt/embed/test-cases) lists the checks to pass before you go live.
